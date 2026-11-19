@@ -1,0 +1,86 @@
+# Только с compose.yaml. Среда и секреты готовятся .devcontainer/start.sh.
+x-cloud-backend: &cloud-backend
+  image: ppr-hub-codespaces-backend:0.1.0
+  environment:
+    PPR_PUBLIC_ORIGIN: ${PPR_CODESPACES_ORIGIN:?Запустите .devcontainer/start.sh}
+    PPR_DATABASE_PASSWORD_FILE: /run/secrets/database_password
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    TOKENIZERS_PARALLELISM: 'false'
+  secrets: [database_password]
+  logging: &small-logs
+    driver: json-file
+    options: {max-size: 5m, max-file: '2'}
+services:
+  postgres:
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: !reset null
+      POSTGRES_PASSWORD_FILE: /run/secrets/database_password
+    secrets: [database_password]
+    command: [postgres, -c, shared_buffers=64MB, -c, max_connections=30, -c, work_mem=4MB]
+    mem_limit: 384m
+    cpus: 0.5
+    logging: *small-logs
+    healthcheck: {interval: 30s}
+  redis:
+    command: [redis-server, --appendonly, 'yes', --maxmemory, 64mb, --maxmemory-policy, noeviction]
+    mem_limit: 128m
+    cpus: 0.2
+    logging: *small-logs
+    healthcheck: {interval: 30s}
+  migrate:
+    <<: *cloud-backend
+    mem_limit: 384m
+    cpus: 0.5
+  backend:
+    <<: *cloud-backend
+    mem_limit: 1024m
+    cpus: 0.75
+    healthcheck: {interval: 30s, start_period: 30s}
+  worker:
+    <<: *cloud-backend
+    mem_limit: 1024m
+    cpus: 1.0
+    healthcheck: {interval: 60s, start_period: 30s}
+  beat:
+    <<: *cloud-backend
+    mem_limit: 128m
+    cpus: 0.15
+  frontend:
+    image: ppr-hub-codespaces-frontend:0.1.0
+    build:
+      args: {PPR_BUILD_CPUS: '1'}
+    ports: !reset []
+    networks: !override [demo]
+    mem_limit: 512m
+    cpus: 0.5
+    logging: *small-logs
+    healthcheck: {interval: 30s}
+  gateway:
+    image: ppr-hub-codespaces-frontend:0.1.0
+    entrypoint: [node, /gateway/gateway.mjs]
+    environment:
+      PPR_PUBLIC_ORIGIN: ${PPR_CODESPACES_ORIGIN:?Запустите .devcontainer/start.sh}
+    secrets: [team_access]
+    volumes: [./.devcontainer/gateway.mjs:/gateway/gateway.mjs:ro]
+    ports: ['127.0.0.1:${PPR_CODESPACES_PORT:-3000}:3000']
+    networks: [demo, entry]
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 128m
+    cpus: 0.25
+    logging: *small-logs
+    depends_on:
+      frontend: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, node, -e, 'fetch("http://127.0.0.1:3000/health/ready").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))']
+      interval: 30s
+      timeout: 5s
+      retries: 10
+secrets:
+  database_password:
+    file: ./.local/codespaces/database-password
+  team_access:
+    file: ./.local/codespaces/team-access.json

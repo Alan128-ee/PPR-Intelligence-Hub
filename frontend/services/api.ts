@@ -1,0 +1,19 @@
+export type EventRecord = { id: string; mode: 'DEMO'; topic: string; publication_date: string; title: string; summary: string; score: number; version: number; status: string; important: boolean; products: string[]; evidence: { id: string; name: string; url: string; date: string; claim: string }[]; analysis: Record<string, unknown>; calendar?: { date: string; date_type: string; law_status: string }; comparison?: { confirmed: string; operator: string; tariff: string | null; coverage: string | null } };
+export type News = { items: EventRecord[]; total: number; coverage: string; counts: Record<string, number> };
+export type Status = { mode: 'DEMO'; paid_enabled: false; topics: Record<string, string>; today: string; last_refresh: { at: string; status: string } | null };
+export type Job = { id: string; status: string; stage: string; counts: Record<string, number>; progress: number | null; result?: { digest_id?: string }; errors: string[] };
+export type Source = { id: string; name: string; section_url: string; topic: string; kind: string; status: string; enabled: boolean; last_success: string | null; access_policy: string; trust: number };
+export type Digest = { id: string; version: number; date_from: string; date_to: string; topics: string[]; formats: string[]; events?: EventRecord[]; status: string };
+
+export async function api<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/api/${path}`, { cache: 'no-store', ...init });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new Error(data?.detail?.message ?? 'Не удалось получить данные. Повторите попытку.');
+  }
+  return response.json();
+}
+
+export function json(body: unknown, method = 'POST', headers?: Record<string, string>): RequestInit {
+  return { method, headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) };
+}

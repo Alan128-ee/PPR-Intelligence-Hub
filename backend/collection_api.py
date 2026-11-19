@@ -1,0 +1,148 @@
+import csv
+import io
+import json
+from datetime import date
+from typing import Literal
+from uuid import uuid4
+
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel, Field
+from sqlalchemy import select, update
+from sqlalchemy.exc import IntegrityError
+
+from backend.catalog import FIXTURE_HOST
+from backend.collectors import normalized_url
+from backend.config import MODE
+from backend.db import session
+from backend.jobs import TERMINAL, dispatch, enqueue, job_record
+from backend.models import Source
+from backend.models_jobs import Article, Coverage, Job
+from backend.shared import Topic, fail, period
+
+router = APIRouter(prefix='/api')
+
+
+class Refresh(BaseModel):
+    date_from: date | None = None
+    date_to: date | None = None
+    initial_load: bool = False
+    idempotency_key: str = Field(default_factory=lambda: str(uuid4()), min_length=1, max_length=128)
+
+
+class SourceInput(BaseModel):
+    name: str = Field(min_length=1, max_length=150)
+    section_url: str = Field(min_length=1, max_length=2048)
+    topic: Topic
+    kind: Literal['rss', 'html', 'api'] = 'html'
+
+
+def source_data(source):
+    fields = ('id', 'name', 'section_url', 'topic', 'kind', 'trust', 'enabled', 'status', 'last_checked', 'last_success', 'access_policy', 'frequency')
+    return {key: getattr(source, key) for key in fields}
+
+
+def proposed_source(value, database):
+    try:
+        url = normalized_url(value.section_url)
+    except ValueError as exc:
+        fail(422, 'INVALID_SOURCE', str(exc))
+    if not value.name.strip():
+        fail(422, 'INVALID_SOURCE', 'Укажите название источника.')
+    existing = database.scalar(select(Source).where(Source.dataset == MODE, Source.section_url == url))
+    if existing:
+        return existing
+    if f'://{FIXTURE_HOST}/' in url:
+        fail(422, 'INVALID_SOURCE', 'Адрес учебного канала зарезервирован.')
+    return Source(id=str(uuid4()), dataset=MODE, name=value.name.strip(), section_url=url, topic=value.topic, kind=value.kind,
+                  trust=0, enabled=False, status='pending', frequency='daily',
+                  access_policy='Адрес принят. Внешняя проверка в DEMO отключена.')
+
+
+@router.post('/sources', status_code=201)
+def add_source(value: SourceInput, database=Depends(session)):
+    source = proposed_source(value, database)
+    database.add(source)
+    try:
+        database.commit()
+    except IntegrityError:
+        database.rollback()
+        source = proposed_source(value, database)
+    return source_data(source)
+
+
+class CatalogImport(BaseModel):
+    format: Literal['csv', 'json']
+    content: str = Field(min_length=1, max_length=100_000)
+    preview: bool = True
+
+
+def import_catalog(value, database):
+    try:
+        rows = json.loads(value.content) if value.format == 'json' else list(csv.DictReader(io.StringIO(value.content)))
+        if not isinstance(rows, list) or not 1 <= len(rows) <= 100:
+            raise ValueError
+        sources = {}
+        for row in rows:
+            item = proposed_source(SourceInput.model_validate(row), database)
+            sources[item.section_url] = item
+    except ValueError:
+        fail(422, 'INVALID_SOURCE_FILE', 'Нужен CSV или JSON с полями name, section_url, topic, kind (необязательно); максимум 100 строк.')
+    if not value.preview:
+        database.add_all(sources.values())
+        database.commit()
+    return {'preview': value.preview, 'items': [source_data(item) for item in sources.values()]}
+
+
+@router.post('/news/refresh', status_code=202)
+def refresh(value: Refresh):
+    start, end = period(value.date_from, value.date_to, 30 if value.initial_load else 7)
+    job = enqueue('refresh', value.idempotency_key, {'date_from': start.isoformat(), 'date_to': end.isoformat()})
+    if job.status not in TERMINAL:
+        dispatch(job.id)
+    return {'job_id': job.id, 'mode': MODE, 'paid': False}
+
+
+@router.get('/jobs')
+def jobs(database=Depends(session)):
+    return {'items': [job_record(job) for job in database.scalars(select(Job).where(Job.dataset == MODE, Job.kind != 'backup')
+            .order_by(Job.created.desc()).limit(50))]}
+
+
+def find_job(database, job_id, admin=False):
+    job = database.get(Job, job_id)
+    if not job or job.dataset != MODE or (job.kind == 'backup') != admin:
+        fail(404, 'NOT_FOUND', 'Задача не найдена.')
+    return job
+
+
+@router.get('/jobs/{job_id}')
+def get_job(job_id: str, database=Depends(session)):
+    return job_record(find_job(database, job_id))
+
+
+@router.post('/jobs/{job_id}/cancel')
+def cancel(job_id: str, database=Depends(session)):
+    return cancel_job(database, job_id)
+
+
+def cancel_job(database, job_id, admin=False):
+    find_job(database, job_id, admin=admin)
+    database.execute(update(Job).where(Job.id == job_id, Job.status == 'queued').values(
+        cancellation_requested=True, status='cancelled', stage='cancelled', payload={}))
+    database.execute(update(Job).where(Job.id == job_id, Job.status.not_in(TERMINAL)).values(cancellation_requested=True))
+    database.commit()
+    return job_record(find_job(database, job_id, admin=admin))
+
+
+@router.get('/coverage')
+def coverage(limit: int = Query(60, ge=1, le=200), database=Depends(session)):
+    rows = database.scalars(select(Coverage).where(Coverage.dataset == MODE).order_by(Coverage.updated.desc()).limit(limit)).all()
+    return {'mode': MODE, 'items': [{key: getattr(row, key) for key in ('source_id', 'date_from', 'date_to', 'topic', 'status', 'reason', 'checked', 'cursor')} for row in rows]}
+
+
+@router.get('/demo/evidence/{evidence_id}')
+def evidence(evidence_id: str, database=Depends(session)):
+    item = database.get(Article, evidence_id)
+    if not item or item.dataset != MODE:
+        fail(404, 'NOT_FOUND', 'Учебная публикация не найдена.')
+    return {'mode': MODE, 'date': item.published_at, 'title': item.title, 'text': item.excerpt}

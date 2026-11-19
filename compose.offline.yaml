@@ -1,0 +1,18 @@
+services:
+  postgres: {pull_policy: never}
+  redis: {pull_policy: never}
+  migrate:
+    pull_policy: never
+    build: !reset null
+  backend:
+    pull_policy: never
+    build: !reset null
+  worker:
+    pull_policy: never
+    build: !reset null
+  beat:
+    pull_policy: never
+    build: !reset null
+  frontend:
+    pull_policy: never
+    build: !reset null

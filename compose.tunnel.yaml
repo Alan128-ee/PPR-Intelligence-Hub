@@ -1,0 +1,17 @@
+# Только для отдельного проекта ppr-tunnel-*, создаваемого start-tunnel.bat.
+volumes:
+  postgres:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=512m
+  redis:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=128m
+  files:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=256m,uid=10001,gid=10001,mode=0700

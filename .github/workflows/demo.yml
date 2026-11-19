@@ -1,0 +1,83 @@
+name: DEMO tests
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  demo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: python -m pip install -r backend/requirements-test.txt
+      - run: pwsh -NoProfile -File scripts/prepare-model.ps1
+      - run: python -m pytest -q --allow-hosts=127.0.0.1,::1
+      - run: node --test scripts/tunnel-gateway.test.mjs .devcontainer/gateway.test.mjs
+      - run: npm ci --prefix frontend --no-audit --no-fund
+      - run: npm run lint --prefix frontend && npm run typecheck --prefix frontend
+      - run: npx --prefix frontend playwright install --with-deps chromium
+      - run: docker compose config --quiet
+      - run: docker compose -f compose.yaml -f compose.offline.yaml config --quiet
+      - run: docker compose up -d --build --wait
+      - run: python scripts/smoke.py --require-semantic && python scripts/check_compose.py
+      - run: |
+          docker compose exec -T backend python - <<'PY'
+          from backend import db
+          from backend.admin_auth import create_admin
+          with db.Sessions.begin() as session:
+              create_admin(session, 'fixture-admin', 'fixture-only-browser-test')
+          PY
+      - run: npx --prefix frontend playwright test --config frontend/playwright.config.ts
+        env:
+          PPR_TEST_ADMIN: '1'
+      - run: docker compose restart backend worker && docker compose up -d --no-build --wait && python scripts/smoke.py --require-semantic
+      - run: docker compose stop
+      - name: Репетиция автозапуска Codespaces на Linux (DEMO)
+        run: bash .devcontainer/start.sh
+        env:
+          CODESPACES: 'true'
+          CODESPACE_NAME: ppr-test-ci
+          GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: app.github.dev
+      - run: |
+          python scripts/smoke.py --origin https://ppr-test-ci-3000.app.github.dev --team-password-file .local/codespaces/team-password.txt --require-semantic
+          python scripts/check_compose.py --env-file .local/codespaces/runtime.env -p ppr-codespaces -f compose.yaml -f compose.codespaces.yaml
+          bash .devcontainer/compose.sh exec -T backend python - <<'PY'
+          from backend import db
+          from backend.admin_auth import create_admin
+          with db.Sessions.begin() as session:
+              create_admin(session, 'fixture-admin', 'fixture-only-browser-test')
+          PY
+      - name: HTTPS и пароль команды — E2E репетиция Codespaces
+        run: |
+          python scripts/test-codespaces-tls.py --origin https://ppr-test-ci-3000.app.github.dev &
+          proxy_pid=$!
+          trap 'kill "$proxy_pid"' EXIT
+          for attempt in {1..20}; do
+            if curl --silent --insecure --output /dev/null https://127.0.0.1:30443; then break; fi
+            sleep 1
+          done
+          export PPR_TEST_TEAM_PASSWORD="$(cat .local/codespaces/team-password.txt)"
+          npx --prefix frontend playwright test --config frontend/playwright.config.ts
+        env:
+          PPR_TEST_URL: https://127.0.0.1:30443
+          PPR_TEST_LOCAL_TLS: '1'
+          PPR_TEST_ADMIN: '1'
+      - run: |
+          bash .devcontainer/compose.sh restart backend worker
+          bash .devcontainer/compose.sh up -d --no-build --wait --wait-timeout 240
+          python scripts/smoke.py --origin https://ppr-test-ci-3000.app.github.dev --team-password-file .local/codespaces/team-password.txt --require-semantic
+      - if: always()
+        run: |
+          docker compose down
+          if [ -f .local/codespaces/runtime.env ]; then bash .devcontainer/compose.sh down; fi

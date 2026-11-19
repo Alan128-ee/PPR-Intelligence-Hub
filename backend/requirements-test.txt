@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest==9.0.2
+pytest-socket==0.7.0
+PyYAML==6.0.3

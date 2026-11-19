@@ -1,0 +1,1 @@
+export const sections: Record<string, string> = { news: 'Новости', search: 'Умный поиск', digests: 'Дайджесты', archive: 'Архив', sources: 'Источники', competitors: 'Конкуренты', calendar: 'Календарь', admin: 'Администрирование' };

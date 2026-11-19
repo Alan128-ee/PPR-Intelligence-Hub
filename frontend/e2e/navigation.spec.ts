@@ -1,0 +1,25 @@
+import { test, expect } from '@playwright/test';
+
+test('маршруты, учебные данные и навигация без внешних запросов', async ({ page, baseURL, isMobile }) => {
+  const external: string[] = [];
+  await page.route('**/*', route => {
+    if (new URL(route.request().url()).origin === new URL(baseURL!).origin) return route.continue();
+    external.push(route.request().url());
+    return route.abort();
+  });
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'ППР Intelligence Hub' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Учебный обзор стоимости топлива' })).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('link', { name: 'К содержанию' })).toBeFocused();
+  if (isMobile) await page.getByText('Меню', { exact: true }).click();
+  await page.getByRole('navigation').getByRole('link', { name: 'Новости' }).click();
+  await expect(page.getByRole('heading', { name: 'Новости', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: 'Учебный обзор стоимости топлива' }).click();
+  await expect(page.getByRole('heading', { name: 'Факты и источники' })).toBeVisible();
+  for (const path of ['/search', '/digests', '/archive', '/sources', '/competitors', '/calendar', '/admin', '/admin/login']) {
+    expect((await page.goto(path))?.ok()).toBe(true);
+    await expect(page.getByText('DEMO · Учебные данные')).toBeVisible();
+  }
+  expect(external).toEqual([]);
+});

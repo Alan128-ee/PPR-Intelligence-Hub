@@ -1,0 +1,103 @@
+name: ppr-intelligence-hub
+x-backend: &backend
+  image: ppr-hub-backend:0.1.0
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  environment:
+    PPR_DATABASE_URL: postgresql+psycopg://ppr@postgres/ppr
+    PPR_REDIS_URL: redis://redis:6379/0
+    PPR_MODEL_DIR: /model
+    PPR_PUBLIC_ORIGIN: http://127.0.0.1:${PPR_PORT:-3000}
+  volumes:
+    - files:/data
+    - ./.local/model:/model:ro
+  networks: [demo]
+services:
+  postgres:
+    image: pgvector/pgvector:0.8.7-pg16-trixie
+    environment:
+      POSTGRES_USER: ppr
+      POSTGRES_DB: ppr
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    networks: [demo]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, pg_isready, -U, ppr, -d, ppr]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7.4.12-alpine
+    command: [redis-server, --appendonly, 'yes']
+    volumes: [redis:/data]
+    networks: [demo]
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  migrate:
+    <<: *backend
+    command: [python, -m, backend.bootstrap]
+    depends_on:
+      postgres: {condition: service_healthy}
+  backend:
+    <<: *backend
+    restart: unless-stopped
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/health/ready", timeout=3).close()']
+      interval: 5s
+      timeout: 4s
+      retries: 20
+  worker:
+    <<: *backend
+    hostname: worker
+    command: [celery, -A, backend.workers:queue, worker, --concurrency=1, --loglevel=WARNING]
+    restart: unless-stopped
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, celery, -A, 'backend.workers:queue', inspect, ping, -d, celery@worker, -t, '3']
+      interval: 15s
+      timeout: 8s
+      retries: 8
+  beat:
+    <<: *backend
+    command: [celery, -A, backend.workers:queue, beat, --schedule=/data/beat-schedule, --loglevel=WARNING]
+    restart: unless-stopped
+    depends_on:
+      worker: {condition: service_healthy}
+  frontend:
+    image: ppr-hub-frontend:0.1.0
+    build: ./frontend
+    environment:
+      PPR_BACKEND_URL: http://backend:8000
+      NEXT_TELEMETRY_DISABLED: '1'
+    ports: ['127.0.0.1:${PPR_PORT:-3000}:3000']
+    networks: [demo, entry]
+    restart: unless-stopped
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, node, -e, 'fetch("http://127.0.0.1:3000/api/status").then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))']
+      interval: 10s
+      timeout: 5s
+      retries: 15
+networks:
+  demo:
+    internal: true
+  entry:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.enable_ip_masquerade: 'false'
+volumes:
+  files:
+  postgres:
+  redis:
