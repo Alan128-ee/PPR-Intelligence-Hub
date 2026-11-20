@@ -152,6 +152,10 @@ def publish(protocol):
         if not outcome or not outcome['stable_selection'] or outcome['minimum_published_recall']<0.7:
             raise PilotDenied('Контрольные прогоны не проходят критерии выпуска.')
         result=d.get(Setting,'live_acceptance_results_v4').value
+        if any(t['metrics']['date_ratio']!=1 or t['metrics']['duplicate_count']!=0
+               or t['metrics']['unexpected_ids'] or t['metrics']['fact_id_recall']!=1
+               for t in result['trials']):
+            raise PilotDenied('Дата, дубли или факты не проходят контроль публикации.')
         if result['input_hash']!=hashlib.sha256(canonical(protocol).encode()).hexdigest():
             raise PilotDenied('Вход публикации изменён.')
         items={v['id']:v for v in protocol['candidates'][:5]};events=[]

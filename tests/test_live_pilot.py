@@ -257,6 +257,14 @@ def test_acceptance_publish_preserves_archive_and_reuses_files(live_ready,monkey
         assert len(d.get(Setting,'live_pilot_news').value['items'])==5
     with pytest.raises(PilotDenied):publish({**protocol,'period':['1900-01-01','1900-01-02']})
 
+    with db.Sessions.begin() as d:
+        value=json.loads(json.dumps(d.get(Setting,'live_acceptance_results_v4').value))
+        value['trials'][0]['metrics']['duplicate_count']=1
+        d.get(Setting,'live_acceptance_results_v4').value=value
+    with pytest.raises(PilotDenied):publish(protocol)
+    with db.Sessions() as d:assert report(d)==before
+
+
 
 def test_backup_contains_prior_and_current_live_exports(live_ready):
     from backend.backups import build_backup,read_backup
