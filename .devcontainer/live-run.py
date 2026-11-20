@@ -23,7 +23,7 @@ def main():
     payload=json.loads(args.input_file.read_text(encoding='utf-8'))
     from_path=root/'.local/codespaces/live-compose.yaml'
     from_path.parent.mkdir(parents=True,exist_ok=True)
-    from_path.write_text('services:\n  backend:\n    networks: !override [demo, live_egress]\nnetworks:\n  live_egress:\n    external: true\n    name: ppr-stage09-egress\n')
+    from_path.write_text('services:\n  backend:\n    networks: !override [demo, live_egress]\nnetworks:\n  live_egress:\n    driver: !reset null\n    external: true\n    name: ppr-stage09-egress\n')
     created=False
     if subprocess.run(['docker','network','inspect','ppr-stage09-egress'],cwd=root,env=env,capture_output=True).returncode:
         subprocess.run(['docker','network','create','ppr-stage09-egress'],cwd=root,env=env,check=True,capture_output=True);created=True

@@ -53,7 +53,7 @@ def main():
             subprocess.run(['docker','network','create',network],cwd=root,env=env,check=True,capture_output=True);created=True
         overlay=root/'.local/codespaces/live-compose.yaml'
         overlay.parent.mkdir(parents=True,exist_ok=True)
-        overlay.write_text('services:\n  backend:\n    networks: !override [demo, live_egress]\nnetworks:\n  live_egress:\n    external: true\n    name: ppr-stage09-egress\n')
+        overlay.write_text('services:\n  backend:\n    networks: !override [demo, live_egress]\nnetworks:\n  live_egress:\n    driver: !reset null\n    external: true\n    name: ppr-stage09-egress\n')
         command=['docker','compose','--env-file','.local/codespaces/runtime.env','-p','ppr-codespaces',
             '-f','compose.yaml','-f','compose.codespaces.yaml','-f',str(overlay),'run','--rm','-T','--no-deps','backend']
     else:command=['bash','.devcontainer/compose.sh','exec','-T','backend']
