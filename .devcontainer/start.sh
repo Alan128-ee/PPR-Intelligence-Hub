@@ -17,7 +17,7 @@ python scripts/prepare-model.py
 # Образы собираются последовательно, 1 CPU для Next.js. Повторный запуск использует кэш.
 bash .devcontainer/compose.sh --parallel 1 build backend frontend
 bash .devcontainer/compose.sh up -d --no-build --wait --wait-timeout 240
-# Перечитать секрет доступа при его смене: Compose не отслеживает содержимое secret-файла.
+# Перечитать код шлюза и секрет доступа: Compose не отслеживает их содержимое.
 bash .devcontainer/compose.sh up -d --no-build --no-deps --force-recreate --wait --wait-timeout 90 gateway
 bash .devcontainer/compose.sh exec -T backend python - <<'PY'
 import json

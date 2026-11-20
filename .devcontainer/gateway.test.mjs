@@ -44,6 +44,11 @@ test('Codespaces: пароль на UI/API/файлы, CSRF, админ-сесс
     }
     assert.equal((await call('/', { headers: { authorization: 'Basic Zm9vOmJhcg==' } })).status, 401);
     assert.equal((await call('/', { headers: { host: 'example.org' } })).status, 421);
+    const denied = await call('/api/search', { method: 'POST', headers: { origin: 'https://example.org' }, body: '{}' });
+    assert.equal(denied.status, 403);
+    assert.match(denied.headers['content-type'], /application\/json/);
+    assert.match(JSON.parse(denied.data).detail.message, /HTTPS/);
+
     assert.equal((await call('//example.org')).status, 400);
     const before = seen.length;
     for (const path of ['/backend/main.py', '/backend/config.py', '/compose.yaml', '/.env', '/.git/config',

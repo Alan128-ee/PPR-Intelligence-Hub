@@ -6,6 +6,9 @@ test('учебная админ-сессия и закрытая задача р
   await page.getByLabel('Логин').fill('fixture-admin');
   await page.getByLabel('Пароль', { exact: true }).fill('fixture-only-browser-test');
   await page.getByRole('button', { name: 'Войти', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Копии', exact: true }).click();
   await page.getByRole('button', { name: 'Создать копию' }).click();
   await expect(page.getByText('Готово', { exact: true })).toBeVisible({ timeout: 15000 });

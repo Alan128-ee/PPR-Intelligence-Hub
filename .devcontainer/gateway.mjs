@@ -36,10 +36,10 @@ export function createAccessGateway({ origin, credentials, upstream = 'http://fr
   let attempts = 0, changes = 0, windowEnd = Date.now() + 60_000, pending = 0;
   const server = createServer({ maxHeaderSize: 16384, requestTimeout: 45000, headersTimeout: 10000 }, async (req, res) => {
     const finish = (status, message, extra = {}) => {
-      res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
+      res.writeHead(status, { 'Content-Type': status >= 400 ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
         'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
         'X-Robots-Tag': 'noindex, nofollow', ...extra });
-      res.end(message);
+      res.end(status >= 400 ? JSON.stringify({ detail: { code: 'ACCESS_' + status, message } }) : message);
     };
     const localHost = ['127.0.0.1:3000', 'localhost:3000'].includes(req.headers.host);
     if (req.url === '/health/ready' && req.method === 'GET' && localHost &&
