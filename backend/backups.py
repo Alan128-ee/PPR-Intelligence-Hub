@@ -41,6 +41,9 @@ def blobs(rows):
         if record['key']=='live_pilot_exports':
             for item in record['value']['items']:
                 for kind in ('html','pptx'): yield 'exports',kind,item[kind]
+        if record['key']=='live_pilot_archive_before_v4':
+            for item in record['value'].get('live_pilot_exports',{}).get('items',[]):
+                for kind in ('html','pptx'): yield 'exports',kind,item[kind]
         if record['key'].startswith('template:') or record['key'] == 'active_template':
             yield 'templates', 'pptx', record['value']['hash']
 

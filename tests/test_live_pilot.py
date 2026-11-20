@@ -256,3 +256,22 @@ def test_acceptance_publish_preserves_archive_and_reuses_files(live_ready,monkey
         assert d.get(Setting,'live_pilot_archive_before_v4').value['live_pilot_news']['items']==[{'id':'previous'}]
         assert len(d.get(Setting,'live_pilot_news').value['items'])==5
     with pytest.raises(PilotDenied):publish({**protocol,'period':['1900-01-01','1900-01-02']})
+
+
+def test_backup_contains_prior_and_current_live_exports(live_ready):
+    from backend.backups import build_backup,read_backup
+    from backend.models import Setting
+    from zipfile import ZipFile
+    old={kind:storage.store_blob(('previous-'+kind).encode(),'exports',kind) for kind in ('html','pptx')}
+    current={kind:storage.store_blob(('current-'+kind).encode(),'exports',kind) for kind in ('html','pptx')}
+    with db.Sessions.begin() as d:
+        d.add(Setting(key='live_pilot_exports',value={'items':[current]}))
+        d.add(Setting(key='live_pilot_archive_before_v4',value={'live_pilot_exports':{'items':[old]}}))
+        d.get(LiveBudget,1).charged_micro=7312;d.get(LiveBudget,1).sealed=True
+    with db.Sessions() as d:identifier=build_backup(d);before=report(d)
+    with ZipFile(storage.blob_path(identifier,'backups','zip')) as z:
+        for version in (old,current):
+            for kind,checksum in version.items():assert z.read('exports/'+checksum+'.'+kind)
+        assert b'fixture-pilot-key' not in z.read('database.json') and b'encrypted_secret' not in z.read('database.json')
+    read_backup(identifier)
+    with db.Sessions() as d:assert report(d)==before
