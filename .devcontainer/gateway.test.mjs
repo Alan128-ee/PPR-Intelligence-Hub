@@ -74,6 +74,10 @@ test('Codespaces: пароль на UI/API/файлы, CSRF, админ-сесс
       'x-forwarded-host': new URL(origin).host, 'x-forwarded-proto': 'https' };
     assert.equal((await call('/api/search', { method: 'POST', headers: rewritten, body: '{}' })).status, 200);
     assert.equal(seen.at(-1).headers.origin, origin);
+    for (const localOrigin of ['https://localhost:3000', 'https://127.0.0.1:3000']) {
+      assert.equal((await call('/api/admin/login', { method: 'POST', headers: { ...rewritten, origin: localOrigin }, body: '{}' })).status, 200);
+      assert.equal(seen.at(-1).headers.origin, origin);
+    }
     for (const headers of [{ ...rewritten, 'x-forwarded-host': 'example.org' },
       { ...rewritten, 'x-forwarded-proto': 'http' }, { ...rewritten, origin: 'https://example.org' }]) {
       assert.equal((await call('/api/search', { method: 'POST', headers, body: '{}' })).status, 403);

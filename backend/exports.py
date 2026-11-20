@@ -83,7 +83,7 @@ def snapshot_for(database, payload):
 
 def render_html(snapshot, version, checksum):
     return env.get_template('digest.html').render(snapshot=snapshot, version=version, checksum=checksum, topics=TOPICS,
-                                                public_origin=snapshot.get('public_origin', PUBLIC_ORIGIN)).encode()
+                                                public_origin='' if snapshot.get('mode')=='LIVE' else snapshot.get('public_origin', PUBLIC_ORIGIN)).encode()
 
 
 def fill_text(slide, text, left, top, width, height, size, bold=False, link=None):
@@ -100,7 +100,7 @@ def fill_text(slide, text, left, top, width, height, size, bold=False, link=None
 
 
 def render_pptx(snapshot, version, checksum):
-    public_origin = snapshot.get('public_origin', PUBLIC_ORIGIN)
+    public_origin = '' if snapshot.get('mode')=='LIVE' else snapshot.get('public_origin', PUBLIC_ORIGIN)
     backgrounds = (None, None)
     if snapshot['template'] == 'temporary-v1':
         deck = Presentation()
@@ -116,7 +116,7 @@ def render_pptx(snapshot, version, checksum):
         for element in list(deck.slides._sldIdLst):
             deck.part.drop_rel(element.rId)
             deck.slides._sldIdLst.remove(element)
-    deck.core_properties.title = f'ППР Intelligence Hub · DEMO · выпуск {version}'
+    deck.core_properties.title = f'ППР Intelligence Hub · {snapshot.get("mode", "DEMO")} · выпуск {version}'
     deck.core_properties.identifier = checksum
 
     def slide(title, cover=False):
@@ -124,7 +124,7 @@ def render_pptx(snapshot, version, checksum):
         background = backgrounds[0 if cover else 1]
         if background:
             item.shapes.add_picture(io.BytesIO(background), 0, 0, deck.slide_width, deck.slide_height)
-        fill_text(item, 'ДЕМО · УЧЕБНЫЕ ДАННЫЕ' + (' · временный шаблон' if not background else ''), 0.65, 0.35, 12, 0.4, 13, True)
+        fill_text(item, ('LIVE · ОГРАНИЧЕННЫЙ ПИЛОТ' if snapshot.get('mode')=='LIVE' else 'ДЕМО · УЧЕБНЫЕ ДАННЫЕ') + (' · временный шаблон' if not background else ''), 0.65, 0.35, 12, 0.4, 13, True)
         fill_text(item, title, 0.65, 0.9, 12, 1.1, 30, True)
         return item
 
@@ -132,11 +132,11 @@ def render_pptx(snapshot, version, checksum):
     fill_text(cover, f'Дайджест · версия {version}\n{snapshot["date_from"]} — {snapshot["date_to"]}\n{snapshot["coverage"]}', 0.65, 2.2, 12, 2, 24)
     important = [event for event in snapshot['events'] if event['id'] in snapshot['important']]
     main = slide('Главное')
-    fill_text(main, '\n'.join(event['title'] for event in important) or 'Нет событий с двумя независимыми учебными подтверждениями.', 0.65, 2, 12, 3, 21)
+    fill_text(main, '\n'.join(event['title'] for event in important) or 'Нет событий с двумя независимыми подтверждениями.', 0.65, 2, 12, 3, 21)
     for topic in snapshot['topics']:
         events = [event for event in snapshot['events'] if event['topic'] == topic]
         section = slide(TOPICS[topic])
-        fill_text(section, f'Событий: {len(events)}' if events else 'За выбранный период подтвержденных учебных событий нет.', 0.65, 2, 12, 1, 22)
+        fill_text(section, f'Событий: {len(events)}' if events else 'За выбранный период подтвержденных событий нет.', 0.65, 2, 12, 1, 22)
         for event in events:
             item = slide(event['title'])
             fill_text(item, f'{event["publication_date"]} · {event["score"]}/100 · версия {event["version"]}', 0.65, 2.02, 12, 0.5, 16)
@@ -147,7 +147,7 @@ def render_pptx(snapshot, version, checksum):
                      'Влияние: ' + event['analysis'].get('conclusion', 'нет подтвержденных данных.')]
             fill_text(item, '\n'.join(other), 0.65, 3.9, 12, 1.45, 15)
             for index, evidence in enumerate(event['evidence'][:3]):
-                fill_text(item, f'Учебный источник {index + 1} · {evidence["date"]}', 0.65, 5.6 + index * 0.35, 12, 0.34, 13,
+                fill_text(item, f'Источник {index + 1} · {evidence["date"]}', 0.65, 5.6 + index * 0.35, 12, 0.34, 13,
                           link=public_origin + evidence['url'])
             fill_text(item, f'ID: {event["id"]}', 0.65, 7, 12, 0.3, 9)
     close = slide('Выводы и сроки')

@@ -38,6 +38,9 @@ def blobs(rows):
             raise ValueError('Неизвестный формат документа в копии.')
         yield 'documents', record['format'], record['id']
     for record in rows['settings']:
+        if record['key']=='live_pilot_exports':
+            for item in record['value']['items']:
+                for kind in ('html','pptx'): yield 'exports',kind,item[kind]
         if record['key'].startswith('template:') or record['key'] == 'active_template':
             yield 'templates', 'pptx', record['value']['hash']
 

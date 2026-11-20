@@ -14,6 +14,10 @@ def initialize():
     with Sessions.begin() as database:
         seed(database)
         seed_catalog(database)
+        from backend.models import Setting
+        current=database.get(Setting,'app_settings')
+        if current and current.value.get('schedule_enabled'):
+            current.value={**current.value,'schedule_enabled':False}
 
 
 if __name__ == '__main__':

@@ -1,0 +1,111 @@
+{
+  "mode": "LIVE_PILOT",
+  "budget_usd": 0.05,
+  "upper_cost_usd": 0.002232,
+  "pricing_date": "2026-11-20",
+  "calls": [
+    {
+      "id": "a17cbc2df7330d36bff5130121d1723424bfeb8600e4076385c0058a5c9613cc",
+      "kind": "deepseek-flash",
+      "status": "ready",
+      "upper_cost_usd": 3.2e-05,
+      "usage": {
+        "prompt_tokens": 86,
+        "completion_tokens": 5,
+        "total_tokens": 91,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 86
+      },
+      "elapsed_ms": 839
+    },
+    {
+      "id": "1f1e2fd7f66d7ab47691465d5870cfd158da7a24f1c9963df874c7ba6880b021",
+      "kind": "deepseek-flash",
+      "status": "ready",
+      "upper_cost_usd": 0.000221,
+      "usage": {
+        "prompt_tokens": 255,
+        "completion_tokens": 120,
+        "total_tokens": 375,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 255
+      },
+      "elapsed_ms": 2644
+    },
+    {
+      "id": "fccc427ddf9f4af35ec137b152b16f8b770999901d9d32493a99a86ba0750967",
+      "kind": "deepseek-flash",
+      "status": "ready",
+      "upper_cost_usd": 0.000179,
+      "usage": {
+        "prompt_tokens": 223,
+        "completion_tokens": 93,
+        "total_tokens": 316,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 223
+      },
+      "elapsed_ms": 1868
+    },
+    {
+      "id": "de2767e9e6f95cad902d6cf5ef8d26e76a27d64452f17c20469c82493972d2f0",
+      "kind": "deepseek-flash",
+      "status": "ready",
+      "upper_cost_usd": 0.00017,
+      "usage": {
+        "prompt_tokens": 224,
+        "completion_tokens": 85,
+        "total_tokens": 309,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 224
+      },
+      "elapsed_ms": 1471
+    },
+    {
+      "id": "843e02904098e5d073f870fd7afefea6d7548a706eb4302d0fb855719107fcf4",
+      "kind": "search",
+      "status": "ready",
+      "upper_cost_usd": 0.00075,
+      "usage": {},
+      "elapsed_ms": 581
+    },
+    {
+      "id": "4045b9b0c6f8f419e72f4f5c065a0ac15b59c8240c99c73b63b2368649cbf3e7",
+      "kind": "fetch",
+      "status": "ready",
+      "upper_cost_usd": 0.00075,
+      "usage": {},
+      "elapsed_ms": 6407
+    },
+    {
+      "id": "7f8131f429f1f780189c365960e33a3c8b3b47e9c169c4706f9070ce766b2aac",
+      "kind": "deepseek-v4-pro",
+      "status": "ready",
+      "upper_cost_usd": 0.00013,
+      "usage": {
+        "prompt_tokens": 83,
+        "completion_tokens": 5,
+        "total_tokens": 88,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 83
+      },
+      "elapsed_ms": 1216
+    }
+  ],
+  "paid_series_closed": true,
+  "notice": "Тарифная верхняя оценка, не точный инвойс; баланс аккаунта и секреты исключены."
+}

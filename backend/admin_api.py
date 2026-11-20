@@ -52,11 +52,13 @@ class SettingsPatch(BaseModel):
 
 @router.get('/settings')
 def settings(database=Depends(db.session)):
-    return {**DEFAULTS, **setting(database, 'app_settings', {}), 'mode': MODE, 'paid_enabled': False}
+    return {**DEFAULTS, **setting(database, 'app_settings', {}), 'mode': MODE, 'paid_enabled': False, 'schedule_enabled': False}
 
 
 @router.patch('/settings')
 def patch_settings(value: SettingsPatch, database=Depends(db.session)):
+    if value.schedule_enabled:
+        fail(409, 'SCHEDULE_DISABLED', 'Автообновление отключено владельцем.')
     if value.mode not in (None, MODE) or value.paid_enabled:
         fail(409, 'PAID_DISABLED', 'LIVE и платные вызовы отключены до отдельного разрешения.')
     if value.active_provider == 'custom' and not database.get(Setting, 'provider:custom'):
@@ -136,9 +138,11 @@ def budget_status(cost, budget):
 
 @router.get('/usage')
 def usage(database=Depends(db.session)):
+    from backend.live_pilot import report
     budget = settings(database)['budget_rub']
     return {'month': datetime.now(MOSCOW).strftime('%Y-%m'), 'budget_rub': budget, 'mode': MODE,
-            'calls': 0, 'cost_rub': 0, 'warning': budget_status(0, budget), 'items': []}
+            'calls': 0, 'cost_rub': 0, 'warning': budget_status(0, budget), 'items': [],
+            'live_pilot': report(database)}
 
 
 @router.post('/sources/import')
@@ -308,3 +312,20 @@ def download_backup(identifier: str):
     if not BACKUP_ID.fullmatch(identifier) or not storage.blob_path(identifier, 'backups', 'zip').is_file():
         fail(404, 'NOT_FOUND', 'Резервная копия не найдена.')
     return FileResponse(storage.blob_path(identifier, 'backups', 'zip'), media_type='application/zip', filename='ppr-backup.zip')
+
+
+@router.get('/live')
+def live_report(database=Depends(db.session)):
+    from backend.live_pilot import report
+    result=report(database)
+    result['news']=setting(database,'live_pilot_news',{'items':[]})['items']
+    result['exports']=setting(database,'live_pilot_exports',{'items':[]})['items']
+    return result
+
+
+@router.get('/live/files/{identifier}/{kind}')
+def live_file(identifier: str, kind: Literal['html','pptx'], database=Depends(db.session)):
+    allowed=setting(database,'live_pilot_exports',{'items':[]})['items']
+    if not any(item.get(kind)==identifier for item in allowed):
+        fail(404,'NOT_FOUND','Файл не найден.')
+    return FileResponse(storage.blob_path(identifier,'exports',kind),media_type='text/html' if kind=='html' else 'application/vnd.openxmlformats-officedocument.presentationml.presentation',filename='ppr-live.'+kind)

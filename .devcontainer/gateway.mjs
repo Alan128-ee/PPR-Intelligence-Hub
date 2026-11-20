@@ -77,7 +77,8 @@ export function createAccessGateway({ origin, credentials, upstream = 'http://fr
       // GitHub переписывает Origin вместе с Host для forwarded-порта.
       const codespacesOrigin = localHost && req.headers['x-forwarded-host'] === host &&
         req.headers['x-forwarded-proto'] === 'https' &&
-        ['http://localhost:3000', 'http://127.0.0.1:3000'].includes(req.headers.origin);
+        ['http://localhost:3000', 'http://127.0.0.1:3000',
+          'https://localhost:3000', 'https://127.0.0.1:3000'].includes(req.headers.origin);
       if (req.headers.origin !== origin && !codespacesOrigin) { finish(403, 'Откройте сайт по единой HTTPS-ссылке.'); return; }
       if (++changes > 30) { finish(429, 'Лимит: 30 изменений в минуту на команду.', { 'Retry-After': '60' }); return; }
     }

@@ -49,6 +49,9 @@
     },
     "PPR_DEEPSEEK_API_KEY": {
       "description": "Необязательный ключ DeepSeek. Только явный импорт python .devcontainer/import-secret.py --confirm. DEMO не выключается."
+    },
+    "DEEPSEEK_API_KEY": {
+      "description": "Ключ DeepSeek. Только явный импорт с --source DEEPSEEK_API_KEY; сам по себе не включает LIVE или расписание."
     }
   }
 }

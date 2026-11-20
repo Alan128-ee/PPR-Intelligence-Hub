@@ -137,10 +137,8 @@ def test_daily_demo_refresh_reuses_job_and_uses_fixture(client, monkeypatch):
         database.merge(Setting(key='app_settings', value={'schedule_enabled': True}))
     monkeypatch.setattr(workers, 'today', lambda: date(2026, 11, 16))
     monkeypatch.setattr(jobs, 'dispatch', jobs.run)
-    first = workers.daily_refresh()
-    assert workers.daily_refresh()['job_id'] == first['job_id']
-    job = client.get(f'/api/jobs/{first["job_id"]}').json()
-    assert job['status'] == 'partial' and job['counts']['saved'] == 4 and job['paid'] is False
+    assert workers.daily_refresh()['status'] == 'skipped'
+    assert workers.daily_refresh()['status'] == 'skipped'
 
 
 def test_backup_recovery_schedules_latest_slot_once(client, monkeypatch, tmp_path):
@@ -238,6 +236,9 @@ def test_admin_csrf_mock_provider_and_checked_restore(client, monkeypatch, tmp_p
     document = client.post('/api/admin/documents', headers=auth, files={'file': ('test.txt', 'Закрытый текст'.encode())})
     assert document.json()['classification'] == 'private'
     assert client.post('/api/admin/templates', headers=auth, files={'file': ('bad.pptx', b'Wrong')}).status_code == 422
+    from backend.models_live import LiveBudget
+    with db.Sessions.begin() as database:
+        database.get(LiveBudget,1).charged_micro=123
     backup = client.post('/api/admin/backups', headers=auth).json()['job_id']
     assert client.get(f'/api/jobs/{backup}').status_code == 404
     assert client.post(f'/api/jobs/{backup}/cancel').status_code == 404
@@ -254,6 +255,8 @@ def test_admin_csrf_mock_provider_and_checked_restore(client, monkeypatch, tmp_p
     restored = client.post(f'/api/admin/backups/{checksum}/restore', json={'confirmation': 'ВОССТАНОВИТЬ'}, headers=auth).json()['job_id']
     assert client.get(f'/api/admin/jobs/{restored}').json()['status'] == 'ready'
     assert client.get('/api/admin/settings').json()['budget_rub'] == 500
+    with db.Sessions() as database:
+        assert database.get(LiveBudget,1).charged_micro==123
     with db.Sessions() as database:
         assert admin_api.cipher().decrypt(database.get(Setting, 'provider:deepseek').value['encrypted_secret'].encode()).decode() == secret
     assert client.post('/api/admin/logout', json={}, headers=auth).status_code == 200

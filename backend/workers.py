@@ -14,18 +14,7 @@ queue.conf.update(timezone='Europe/Moscow', task_ignore_result=True, broker_conn
 
 @queue.task(name='ppr.daily_refresh')
 def daily_refresh():
-    from backend import db
-    from backend.jobs import dispatch, enqueue
-    from backend.models import Setting
-    from backend.shared import period
-    with db.Sessions() as database:
-        settings = database.get(Setting, 'app_settings')
-        if not settings or not settings.value.get('schedule_enabled'):
-            return {'mode': 'DEMO', 'status': 'skipped', 'reason': 'Учебный сбор по расписанию отключен.'}
-    start, end = period(None, today(), 7)
-    job = enqueue('refresh', f'scheduled-{end}', {'date_from': start.isoformat(), 'date_to': end.isoformat()})
-    dispatch(job.id)
-    return {'mode': 'DEMO', 'job_id': job.id}
+    return {'mode': 'DEMO', 'status': 'skipped', 'reason': 'Автообновление отключено владельцем, включая LIVE.'}
 
 
 @queue.task(name='ppr.execute')

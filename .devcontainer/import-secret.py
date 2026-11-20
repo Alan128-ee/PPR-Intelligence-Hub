@@ -5,10 +5,10 @@ import subprocess
 from pathlib import Path
 
 
-def import_secret():
+def import_secret(source='PPR_DEEPSEEK_API_KEY'):
     if os.environ.get('CODESPACES') != 'true':
         raise SystemExit('Команда предназначена только для GitHub Codespaces.')
-    value = os.environ.get('PPR_DEEPSEEK_API_KEY', '')
+    value = os.environ.get(source, '')
     if not value or len(value) > 1024 or any(ord(c) < 33 or ord(c) > 126 for c in value):
         raise SystemExit('Задайте корректный PPR_DEEPSEEK_API_KEY в Codespaces Secrets.')
     root = Path(__file__).resolve().parents[1]
@@ -27,5 +27,6 @@ def import_secret():
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--confirm', action='store_true', required=True, help='Явно сохранить секрет в backend')
-    parser.parse_args()
-    import_secret()
+    parser.add_argument('--source', choices=['PPR_DEEPSEEK_API_KEY', 'DEEPSEEK_API_KEY'], default='PPR_DEEPSEEK_API_KEY')
+    args=parser.parse_args()
+    import_secret(args.source)

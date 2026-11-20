@@ -9,7 +9,7 @@ type Identity = { csrf: string };
 type Provider = { id: string; endpoint: string; model: string; advanced_model: string | null; secret_mask: string | null };
 type Prompt = { name: string; active: number; versions: { version: number; content: string }[] };
 type UploadList = { items: { id?: string; hash?: string; name: string; classification?: string }[]; active?: { hash: string } };
-const tabs = { settings: 'Режим и бюджет', providers: 'ИИ и поиск', sources: 'Источники', prompts: 'Промпты', documents: 'База знаний', templates: 'Шаблоны', backups: 'Копии', logs: 'Журнал' };
+const tabs = { settings: 'Режим и бюджет', live: 'LIVE-проверка', providers: 'ИИ и поиск', sources: 'Источники', prompts: 'Промпты', documents: 'База знаний', templates: 'Шаблоны', backups: 'Копии', logs: 'Журнал' };
 type Tab = keyof typeof tabs;
 
 export function Admin({ loginOnly }: { loginOnly?: boolean }) {
@@ -47,6 +47,7 @@ function Panel({ tab, csrf }: { tab: Tab; csrf: string }) {
   const [busy, setBusy] = useState(false);
   const [job, setJob] = useState('');
   const [preview, setPreview] = useState<Source[] | null>(null);
+  const [liveQuery, setLiveQuery] = useState('');
   const headers = { 'X-CSRF-Token': csrf };
   const data = useEndpoint<unknown>(tab === 'sources' ? 'sources' : `admin/${tab}`);
   async function mutate(path: string, input: RequestInit, refresh = true) {
@@ -70,10 +71,10 @@ function Panel({ tab, csrf }: { tab: Tab; csrf: string }) {
         const setting = value as { budget_rub: number; schedule_enabled: boolean; active_provider: string };
         return <form className="filter-grid" onSubmit={event => submit(event, form => void mutate('settings', json({ budget_rub: Number(form.get('budget')),
           schedule_enabled: form.has('schedule'), active_provider: form.get('provider') }, 'PATCH', headers)))}>
-          <p>Режим DEMO. Расходы: 0 ₽. Порог бюджета предупреждает и не включает внешние вызовы.</p>
+          <p>DEMO: внешние вызовы выключены. Расходы отдельного пилота — во вкладке «LIVE-проверка».</p>
           <label>Бюджет в месяц, ₽<input name="budget" type="number" min="1" max="1000000" defaultValue={setting.budget_rub} required /></label>
           <label>Провайдер<select name="provider" defaultValue={setting.active_provider}><option value="deepseek">DeepSeek</option><option value="custom">Совместимый</option></select></label>
-          <label className="check"><input type="checkbox" name="schedule" defaultChecked={setting.schedule_enabled}/> Учебный сбор ежедневно в 06:00 МСК</label>
+          <label className="check"><input type="checkbox" name="schedule" checked={false} disabled readOnly/> Автообновление отключено владельцем</label>
           <button disabled={busy}>Сохранить</button>
         </form>;
       }
@@ -97,6 +98,19 @@ function Panel({ tab, csrf }: { tab: Tab; csrf: string }) {
               <label className="check"><input type="checkbox" name="confirm" /> Подтверждаю новый хост</label><button disabled={busy}>Сохранить</button>
             </form>{provider?.secret_mask && <button className="secondary" disabled={busy} onClick={() => void mutate(`providers/${id}`, { method: 'DELETE', headers })}>Сбросить настройки провайдера</button>}</article>; })}
           <button className="secondary" disabled={busy} onClick={() => void mutate('ai/test', json({}, 'POST', headers), false)}>Проверить подключение</button></>;
+      }
+      if (tab === 'live') {
+        const result = value as { upper_cost_usd: number; budget_usd: number; sealed: boolean;
+          calls: { id: string; kind: string; status: string; upper_cost_usd: number }[];
+          news: { id: string; title: string; summary: string; publication_date: string; score: number; status: string; evidence: { url: string; name: string }[] }[];
+          exports: { period: string; html: string; pptx: string }[] };
+        return <><p>LIVE-пилот отделён от DEMO. Автообновление выключено. Платный запуск доступен только оператору с доступом к Docker, через сайт он недоступен.</p>
+          <p>Верхняя тарифная оценка: ${result.upper_cost_usd.toFixed(6)} из ${result.budget_usd.toFixed(2)}. {result.sealed ? 'Пилот закрыт.' : 'Новые расходы требуют явного операторского запуска.'}</p>
+          <p>Запросов в журнале: {result.calls.length}. Это ограниченная выборка, полнота не подтверждена.</p>
+          {result.exports.map(item => <p key={item.period}>{item.period}: <a href={`/api/admin/live/files/${item.html}/html`}>HTML</a> · <a href={`/api/admin/live/files/${item.pptx}/pptx`}>PPTX</a></p>)}
+          <label>Поиск в LIVE-архиве<input value={liveQuery} onChange={event => setLiveQuery(event.target.value)} maxLength={150} placeholder="Без внешних запросов" /></label>
+          {result.news.filter(item => (item.title+' '+item.summary).toLocaleLowerCase('ru-RU').includes(liveQuery.toLocaleLowerCase('ru-RU'))).map(item => <article key={item.id}><h3>{item.title}</h3><small>LIVE · {item.publication_date} · {item.score}/100 · {item.status === 'filtered' ? 'Исключено из выпуска: оценка ниже 40' : 'Допущено в выпуск'}</small><p>{item.summary}</p>{item.evidence.map(source => <p key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer">{source.name}</a></p>)}</article>)}
+          {!result.news.some(item => (item.title+' '+item.summary).toLocaleLowerCase('ru-RU').includes(liveQuery.toLocaleLowerCase('ru-RU'))) && <p>За выбранный запрос подтверждённых данных нет. Внешний поиск автоматически не запускается.</p>}</>;
       }
       if (tab === 'sources') {
         const { items } = value as { items: Source[] };
