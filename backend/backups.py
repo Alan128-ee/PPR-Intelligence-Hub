@@ -49,6 +49,10 @@ def build_backup(database):
         if model is Setting:
             query = query.where(Setting.key != 'administrator')
         rows[model.__tablename__] = [dict(row) for row in database.execute(query).mappings()]
+    # Переносимая копия не должна содержать даже ciphertext ключей API.
+    for record in rows['settings']:
+        if record['key'].startswith('provider:'):
+            record['value'] = {key: value for key, value in record['value'].items() if key != 'encrypted_secret'}
     data = manifest_bytes({'version': 1, 'mode': MODE, 'date': today().isoformat(), 'rows': rows})
     output = BytesIO()
     with ZipFile(output, 'w', compression=ZIP_DEFLATED) as archive:
@@ -98,6 +102,14 @@ def process_backup(job_id, token, payload):
             if active:
                 raise ValueError('Для восстановления завершите остальные задачи.')
             rows = read_backup(identifier)
+            # Старые копии также не могут импортировать ключи с другого хоста.
+            for record in rows['settings']:
+                if record['key'].startswith('provider:'):
+                    current = database.get(Setting, record['key'])
+                    value = {key: value for key, value in record['value'].items() if key != 'encrypted_secret'}
+                    if current and current.value.get('endpoint') == value.get('endpoint'):
+                        value['encrypted_secret'] = current.value.get('encrypted_secret')
+                    record['value'] = value
             safety = build_backup(database)
             for model in reversed(TABLES):
                 statement = delete(model.__table__)

@@ -46,6 +46,9 @@
   "secrets": {
     "PPR_TEAM_PASSWORD": {
       "description": "Необязательный пароль команды (20–128 символов). Без него создаётся случайный локальный пароль. Не используйте API-ключ."
+    },
+    "PPR_DEEPSEEK_API_KEY": {
+      "description": "Необязательный ключ DeepSeek. Только явный импорт python .devcontainer/import-secret.py --confirm. DEMO не выключается."
     }
   }
 }

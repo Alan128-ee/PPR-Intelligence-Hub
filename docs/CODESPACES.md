@@ -90,3 +90,5 @@ node --test .devcontainer/gateway.test.mjs scripts/tunnel-gateway.test.mjs
 Фактические проверки и ограничения облачной проверки — [TEST_REPORT.md](TEST_REPORT.md). Windows-запуск сохраняется: `start.bat`, `stop.bat`, `backup.bat`, `restore.bat`; Codespaces override эти команды не используют.
 
 Если вход администратора возвращает ошибку адреса, используйте именно текущую ссылку порта 3000 и обновите страницу. После изменения кода шлюза выполните в Codespace `bash .devcontainer/compose.sh up -d --no-build --no-deps --force-recreate --wait gateway`: это перечитает код и секрет, сохранив базу и учётную запись. Штатный автозапуск уже выполняет такое пересоздание. Не отключайте проверку Origin, CSRF или Secure cookies ради входа.
+
+Ключ DeepSeek можно безопасно передать через необязательный Codespaces Secret `PPR_DEEPSEEK_API_KEY`. Он не подключается автоматически и не включает LIVE. После настройки администратора выполните `python .devcontainer/import-secret.py --confirm`. Полная процедура и границы защиты: [SECURITY_REVIEW.md](SECURITY_REVIEW.md).

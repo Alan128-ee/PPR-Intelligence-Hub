@@ -81,8 +81,15 @@ function Panel({ tab, csrf }: { tab: Tab; csrf: string }) {
         const { items } = value as { items: Provider[] };
         return <><p>Секреты скрыты. Подключение отключено до разрешения LIVE.</p>
           {['deepseek', 'custom'].map(id => { const provider = items.find(entry => entry.id === id); return <article key={id}><h3>{id === 'deepseek' ? 'DeepSeek' : 'Совместимый API'}</h3>
-            <form className="filter-grid" onSubmit={event => submit(event, form => void mutate(`providers/${id}`, json({ endpoint: form.get('endpoint'), model: form.get('model'),
-              advanced_model: form.get('advanced') || null, secret: form.get('secret') || null, confirm_host: form.has('confirm') }, 'PATCH', headers)))}>
+            <form className="filter-grid" onSubmit={event => {
+              const element = event.currentTarget;
+              submit(event, form => { const payload = { endpoint: form.get('endpoint'), model: form.get('model'),
+                advanced_model: form.get('advanced') || null, secret: form.get('secret') || null, confirm_host: form.has('confirm') };
+                const input = element.elements.namedItem('secret') as HTMLInputElement;
+                input.value = '';
+                void mutate(`providers/${id}`, json(payload, 'PATCH', headers));
+              });
+            }}>
               <label>Адрес HTTPS<input name="endpoint" type="url" defaultValue={provider?.endpoint} required /></label>
               <label>Основная модель<input name="model" defaultValue={provider?.model} maxLength={100} required /></label>
               <label>Модель для сложного анализа<input name="advanced" defaultValue={provider?.advanced_model ?? ''} maxLength={100} /></label>

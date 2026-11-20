@@ -9,6 +9,18 @@ test('учебная админ-сессия и закрытая задача р
   await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole('button', { name: 'Выйти', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'ИИ и поиск', exact: true }).click();
+  const provider = page.locator('article').filter({ has: page.getByRole('heading', { name: 'DeepSeek', exact: true }) });
+  const secret = 'fixture-browser-provider-secret';
+  await provider.getByLabel('Секрет', { exact: true }).fill(secret);
+  await provider.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  await expect(provider.getByLabel('Секрет', { exact: true })).toHaveValue('');
+  await expect(page.getByText('Сохранено.', { exact: true })).toBeVisible();
+  const record = await page.request.get('/api/admin/providers');
+  expect(await record.text()).not.toContain(secret);
+  expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(secret);
+  await provider.getByRole('button', { name: 'Сбросить настройки провайдера', exact: true }).click();
+  await expect(provider.getByLabel('Секрет', { exact: true })).toHaveAttribute('placeholder', 'Не задан');
   await page.getByRole('button', { name: 'Копии', exact: true }).click();
   await page.getByRole('button', { name: 'Создать копию' }).click();
   await expect(page.getByText('Готово', { exact: true })).toBeVisible({ timeout: 15000 });

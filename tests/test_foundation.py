@@ -254,6 +254,8 @@ def test_admin_csrf_mock_provider_and_checked_restore(client, monkeypatch, tmp_p
     restored = client.post(f'/api/admin/backups/{checksum}/restore', json={'confirmation': 'ВОССТАНОВИТЬ'}, headers=auth).json()['job_id']
     assert client.get(f'/api/admin/jobs/{restored}').json()['status'] == 'ready'
     assert client.get('/api/admin/settings').json()['budget_rub'] == 500
+    with db.Sessions() as database:
+        assert admin_api.cipher().decrypt(database.get(Setting, 'provider:deepseek').value['encrypted_secret'].encode()).decode() == secret
     assert client.post('/api/admin/logout', json={}, headers=auth).status_code == 200
     assert client.get('/api/admin/settings').status_code == 401
 

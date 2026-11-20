@@ -1,10 +1,8 @@
-import os
 from datetime import datetime
 from pathlib import Path
 from time import time
 from typing import Literal
 
-from cryptography.fernet import Fernet
 from fastapi import APIRouter, Depends, File, Form, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, SecretStr
@@ -41,18 +39,8 @@ def write(database, key, data, action):
 
 
 def cipher():
-    folder = storage.DATA / 'secret'
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-    key = folder / 'credential.key'
-    try:
-        fd = os.open(key, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError:
-        pass
-    else:
-        with os.fdopen(fd, 'wb') as stream:
-            stream.write(Fernet.generate_key())
-    return Fernet(key.read_bytes())
-
+    from backend.credentials import credential_cipher
+    return credential_cipher()
 
 class SettingsPatch(BaseModel):
     budget_rub: int | None = Field(None, ge=1, le=1_000_000)
@@ -79,7 +67,7 @@ def patch_settings(value: SettingsPatch, database=Depends(db.session)):
 
 
 def provider_record(name, value):
-    return {'id': name, **{key: item for key, item in value.items() if key != 'encrypted_secret'},
+    return {'id': name, **{key: value[key] for key in ('endpoint', 'model', 'advanced_model', 'capabilities') if key in value},
             'secret_mask': '••••••••' if value.get('encrypted_secret') else None}
 
 
