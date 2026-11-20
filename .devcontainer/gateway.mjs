@@ -74,7 +74,11 @@ export function createAccessGateway({ origin, credentials, upstream = 'http://fr
     if (!publicAppPath(req.url)) { finish(404, 'Страница не найдена.'); return; }
     if (!['GET', 'HEAD', 'POST', 'PATCH', 'DELETE'].includes(req.method)) { finish(405, 'Метод недоступен.'); return; }
     if (!['GET', 'HEAD'].includes(req.method)) {
-      if (req.headers.origin !== origin) { finish(403, 'Откройте сайт по единой HTTPS-ссылке.'); return; }
+      // GitHub переписывает Origin вместе с Host для forwarded-порта.
+      const codespacesOrigin = localHost && req.headers['x-forwarded-host'] === host &&
+        req.headers['x-forwarded-proto'] === 'https' &&
+        ['http://localhost:3000', 'http://127.0.0.1:3000'].includes(req.headers.origin);
+      if (req.headers.origin !== origin && !codespacesOrigin) { finish(403, 'Откройте сайт по единой HTTPS-ссылке.'); return; }
       if (++changes > 30) { finish(429, 'Лимит: 30 изменений в минуту на команду.', { 'Retry-After': '60' }); return; }
     }
     if (Number(req.headers['content-length'] ?? 0) > maxBody) { finish(413, 'Файл слишком большой.', { Connection: 'close' }); return; }
@@ -82,6 +86,7 @@ export function createAccessGateway({ origin, credentials, upstream = 'http://fr
     for (const name of safeHeaders) if (req.headers[name]) headers[name] = req.headers[name];
     const session = req.headers.cookie?.split(';').map(value => value.trim()).find(value => /^ppr_admin=[a-f0-9]{64}$/.test(value));
     if (session) headers.cookie = session;
+    if (!['GET', 'HEAD'].includes(req.method)) headers.origin = origin;
     // Ни Basic-пароль, ни заголовки GitHub, ни адрес клиента не передаются приложению.
     const target = new URL(upstream);
     const remote = httpRequest({ hostname: target.hostname, port: target.port, path: req.url, method: req.method, headers,

@@ -65,6 +65,14 @@ test('Codespaces: пароль на UI/API/файлы, CSRF, админ-сесс
     assert.equal(seen.at(-1).data.toString(), '{"login":"fixture"}');
     assert.equal((await call('/api/news/refresh', { method: 'POST' })).status, 403);
     assert.equal((await call('/api/news/refresh', { method: 'POST', headers: { origin: 'https://example.org' } })).status, 403);
+    const rewritten = { host: 'localhost:3000', origin: 'http://localhost:3000',
+      'x-forwarded-host': new URL(origin).host, 'x-forwarded-proto': 'https' };
+    assert.equal((await call('/api/search', { method: 'POST', headers: rewritten, body: '{}' })).status, 200);
+    assert.equal(seen.at(-1).headers.origin, origin);
+    for (const headers of [{ ...rewritten, 'x-forwarded-host': 'example.org' },
+      { ...rewritten, 'x-forwarded-proto': 'http' }, { ...rewritten, origin: 'https://example.org' }]) {
+      assert.equal((await call('/api/search', { method: 'POST', headers, body: '{}' })).status, 403);
+    }
     const file = await call('/api/digests/id/files/pptx');
     assert.equal(file.status, 200); assert.match(file.headers['content-disposition'], /demo.pptx/);
     assert.equal((await call('/news/redirect-out')).status, 502);

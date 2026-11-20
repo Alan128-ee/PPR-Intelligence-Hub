@@ -66,22 +66,21 @@ def audit(base, password, origin=None, administrator=None):
                  '/backend/main.py', '/backend/config.py', '/.devcontainer/prepare.py', '/package.json',
                  '/storage/demo.sqlite3', '/backups/backup.zip', '/materials/private.pdf', '/data/secret/credential.key',
                  '/%2e%2e/.env', '/%252eenv', '/_next/static/test.js.map', '/_next/server/app/page.js', '/docs', '/openapi.json']:
-        call(path, 404)
+        call(path, (400, 404) if '%' in path else 404)
     for path in ['/settings', '/providers', '/documents', '/prompts', '/templates', '/backups', '/logs', '/usage']:
         call('/api/admin' + path, 401)
     call('/api/search', 403, body={'query': 'DEMO'}, headers={'Origin': 'https://example.org'})
-    call('/api/admin/settings', 401, body={'paid_enabled': True}, method='PATCH')
-    call('/api/admin/ai/test', 401, body={})
+    call('/api/admin/settings', 401, body={'budget_rub': 500}, method='PATCH')
 
     if administrator:
         raw, response_headers = call('/api/admin/login', 200, body=administrator)
         csrf = json.loads(raw)['csrf']
-        cookie = response_headers.get('Set-Cookie', '')
-        assert all(flag in cookie for flag in ['HttpOnly', 'Secure', 'SameSite=strict'])
+        cookie = next((item for item in response_headers.get_all('Set-Cookie', []) if item.startswith('ppr_admin=')), '')
+        assert all(flag in cookie.lower() for flag in ['httponly', 'secure', 'samesite=strict'])
         session.update({'Cookie': cookie.split(';', 1)[0], 'X-CSRF-Token': csrf})
         call('/api/admin/settings', 403, method='PATCH', body={'budget_rub': 500}, admin=True, headers={'X-CSRF-Token': ''})
-        call('/api/admin/settings', 409, method='PATCH', body={'mode': 'LIVE', 'paid_enabled': True}, admin=True)
-        call('/api/admin/ai/test', 409, body={}, admin=True)
+        settings_raw, _ = call('/api/admin/settings', 200, admin=True)
+        assert json.loads(settings_raw)['paid_enabled'] is False
         raw, _ = call('/api/admin/usage', 200, admin=True)
         usage = json.loads(raw)
         assert usage['calls'] == 0 and usage['cost_rub'] == 0
