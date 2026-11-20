@@ -1,0 +1,550 @@
+{
+  "id": "stage09-acceptance-v4",
+  "request_hash": "2d5566768e645d0849e5fd7ad384f79abbfaf7cb369ca1fe3ba827065913961a",
+  "reference_hash": "9b26046656af7a8a863aebd3aafc96c10caefdd6e28ee355f3e4388fbfb7dcf4",
+  "input_hash": "0c2798ddb4d5f479ec18dfc21f02125aa8f2c401409c584d8a425d7bee20f7a6",
+  "maximum_additional_micro": 13713,
+  "prior_micro": 4735,
+  "status": "completed",
+  "trials": [
+    {
+      "events": [
+        {
+          "id": "kartline-2026-11-09",
+          "facts": [
+            "K1",
+            "K2"
+          ],
+          "summary": "Картлайн сообщил о временных суточных лимитах на бензин и дизель в сети Роснефти.",
+          "scores": [
+            8,
+            8,
+            6,
+            8,
+            8
+          ]
+        },
+        {
+          "id": "cbr-32996",
+          "facts": [
+            "R1",
+            "R2",
+            "R3"
+          ],
+          "summary": "Банк России описал планы развития цифрового рубля на 2027 год.",
+          "scores": [
+            6,
+            6,
+            4,
+            2,
+            4
+          ]
+        },
+        {
+          "id": "cbr-32995",
+          "facts": [
+            "L1",
+            "L2"
+          ],
+          "summary": "Банк России собрал около 50 признаков нелегальных операций для оценки в совокупности.",
+          "scores": [
+            4,
+            4,
+            6,
+            4,
+            2
+          ]
+        },
+        {
+          "id": "ppr-article-20261101",
+          "facts": [
+            "P1"
+          ],
+          "summary": "ППР опубликовала статью об электронной транспортной накладной.",
+          "scores": [
+            4,
+            4,
+            4,
+            2,
+            2
+          ]
+        },
+        {
+          "id": "interfax-1129911",
+          "facts": [
+            "F1",
+            "F2"
+          ],
+          "summary": "Интерфакс сообщил о росте потребительских цен на бензин и дизель за 10–16 ноября.",
+          "scores": [
+            6,
+            6,
+            4,
+            4,
+            2
+          ]
+        }
+      ],
+      "metrics": {
+        "candidate_recall": 1.0,
+        "fact_id_recall": 1.0,
+        "date_ratio": 1.0,
+        "duplicate_count": 0,
+        "unexpected_ids": [],
+        "published_ids": [
+          "kartline-2026-11-09",
+          "cbr-32996",
+          "cbr-32995",
+          "interfax-1129911"
+        ],
+        "human_factcheck": "pending",
+        "human_reference": "pending",
+        "schema_metadata_normalized": false
+      },
+      "slot": 1,
+      "usage": {
+        "prompt_tokens": 1608,
+        "completion_tokens": 310,
+        "total_tokens": 1918,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "prompt_cache_hit_tokens": 0,
+        "prompt_cache_miss_tokens": 1608
+      },
+      "model": "deepseek-flash",
+      "response_id": "56da3972-725b-4306-9fda-a39a1f25510f"
+    },
+    {
+      "events": [
+        {
+          "id": "kartline-2026-11-09",
+          "facts": [
+            "K1",
+            "K2"
+          ],
+          "summary": "Картлайн сообщил о временных суточных лимитах на заправку в сети Роснефти.",
+          "scores": [
+            8,
+            8,
+            6,
+            8,
+            8
+          ]
+        },
+        {
+          "id": "cbr-32996",
+          "facts": [
+            "R1",
+            "R2",
+            "R3"
+          ],
+          "summary": "Банк России описал планы развития цифрового рубля на 2027 год.",
+          "scores": [
+            6,
+            6,
+            4,
+            2,
+            4
+          ]
+        },
+        {
+          "id": "cbr-32995",
+          "facts": [
+            "L1",
+            "L2"
+          ],
+          "summary": "Банк России собрал около 50 признаков нелегальной деятельности для оценки в совокупности.",
+          "scores": [
+            4,
+            4,
+            6,
+            4,
+            2
+          ]
+        },
+        {
+          "id": "ppr-article-20261101",
+          "facts": [
+            "P1"
+          ],
+          "summary": "ППР опубликовала статью об электронной транспортной накладной.",
+          "scores": [
+            4,
+            4,
+            4,
+            2,
+            2
+          ]
+        },
+        {
+          "id": "interfax-1129911",
+          "facts": [
+            "F1",
+            "F2"
+          ],
+          "summary": "Интерфакс сообщил о подорожании бензина на 0,09% и дизеля на 0,49% за 10–16 ноября.",
+          "scores": [
+            6,
+            6,
+            4,
+            4,
+            2
+          ]
+        }
+      ],
+      "metrics": {
+        "candidate_recall": 1.0,
+        "fact_id_recall": 1.0,
+        "date_ratio": 1.0,
+        "duplicate_count": 0,
+        "unexpected_ids": [],
+        "published_ids": [
+          "kartline-2026-11-09",
+          "cbr-32996",
+          "cbr-32995",
+          "interfax-1129911"
+        ],
+        "human_factcheck": "pending",
+        "human_reference": "pending",
+        "schema_metadata_normalized": false
+      },
+      "slot": 2,
+      "usage": {
+        "prompt_tokens": 1608,
+        "completion_tokens": 316,
+        "total_tokens": 1924,
+        "prompt_tokens_details": {
+          "cached_tokens": 1408
+        },
+        "prompt_cache_hit_tokens": 1408,
+        "prompt_cache_miss_tokens": 200
+      },
+      "model": "deepseek-flash",
+      "response_id": "99d346d2-60d5-40bd-98b0-3918cb1c2da0"
+    },
+    {
+      "events": [
+        {
+          "id": "kartline-2026-11-09",
+          "facts": [
+            "K1",
+            "K2"
+          ],
+          "summary": "Картлайн ввел временные суточные лимиты на бензин и дизель в сети Роснефти",
+          "scores": [
+            8,
+            8,
+            6,
+            8,
+            8
+          ]
+        },
+        {
+          "id": "cbr-32996",
+          "facts": [
+            "R1",
+            "R2",
+            "R3"
+          ],
+          "summary": "Банк России описал планы развития цифрового рубля на 2027 год",
+          "scores": [
+            6,
+            6,
+            4,
+            2,
+            4
+          ]
+        },
+        {
+          "id": "cbr-32995",
+          "facts": [
+            "L1",
+            "L2"
+          ],
+          "summary": "Банк России собрал около 50 признаков нелегальной деятельности для оценки в совокупности",
+          "scores": [
+            4,
+            4,
+            6,
+            4,
+            2
+          ]
+        },
+        {
+          "id": "ppr-article-20261101",
+          "facts": [
+            "P1"
+          ],
+          "summary": "ППР опубликовала статью об электронной транспортной накладной",
+          "scores": [
+            4,
+            4,
+            4,
+            2,
+            2
+          ]
+        },
+        {
+          "id": "interfax-1129911",
+          "facts": [
+            "F1",
+            "F2"
+          ],
+          "summary": "Интерфакс сообщил о подорожании бензина на 0,09% и дизеля на 0,49% за 10–16 ноября",
+          "scores": [
+            6,
+            6,
+            4,
+            4,
+            2
+          ]
+        }
+      ],
+      "metrics": {
+        "candidate_recall": 1.0,
+        "fact_id_recall": 1.0,
+        "date_ratio": 1.0,
+        "duplicate_count": 0,
+        "unexpected_ids": [],
+        "published_ids": [
+          "kartline-2026-11-09",
+          "cbr-32996",
+          "cbr-32995",
+          "interfax-1129911"
+        ],
+        "human_factcheck": "pending",
+        "human_reference": "pending",
+        "schema_metadata_normalized": false
+      },
+      "slot": 3,
+      "usage": {
+        "prompt_tokens": 1608,
+        "completion_tokens": 314,
+        "total_tokens": 1922,
+        "prompt_tokens_details": {
+          "cached_tokens": 1408
+        },
+        "prompt_cache_hit_tokens": 1408,
+        "prompt_cache_miss_tokens": 200
+      },
+      "model": "deepseek-flash",
+      "response_id": "90842490-efbb-483d-96cb-9669b7a8d04d"
+    }
+  ],
+  "spend": {
+    "mode": "LIVE_PILOT",
+    "budget_usd": 0.05,
+    "upper_cost_usd": 0.007312,
+    "sealed": true,
+    "auto_refresh": false,
+    "pricing_date": "2026-11-20",
+    "calls": [
+      {
+        "id": "a17cbc2df7330d36bff5130121d1723424bfeb8600e4076385c0058a5c9613cc",
+        "kind": "deepseek-flash",
+        "status": "ready",
+        "upper_cost_usd": 3.2e-05,
+        "usage": {
+          "prompt_tokens": 86,
+          "completion_tokens": 5,
+          "total_tokens": 91,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 86
+        },
+        "elapsed_ms": 839
+      },
+      {
+        "id": "1f1e2fd7f66d7ab47691465d5870cfd158da7a24f1c9963df874c7ba6880b021",
+        "kind": "deepseek-flash",
+        "status": "ready",
+        "upper_cost_usd": 0.000221,
+        "usage": {
+          "prompt_tokens": 255,
+          "completion_tokens": 120,
+          "total_tokens": 375,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 255
+        },
+        "elapsed_ms": 2644
+      },
+      {
+        "id": "fccc427ddf9f4af35ec137b152b16f8b770999901d9d32493a99a86ba0750967",
+        "kind": "deepseek-flash",
+        "status": "ready",
+        "upper_cost_usd": 0.000179,
+        "usage": {
+          "prompt_tokens": 223,
+          "completion_tokens": 93,
+          "total_tokens": 316,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 223
+        },
+        "elapsed_ms": 1868
+      },
+      {
+        "id": "de2767e9e6f95cad902d6cf5ef8d26e76a27d64452f17c20469c82493972d2f0",
+        "kind": "deepseek-flash",
+        "status": "ready",
+        "upper_cost_usd": 0.00017,
+        "usage": {
+          "prompt_tokens": 224,
+          "completion_tokens": 85,
+          "total_tokens": 309,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 224
+        },
+        "elapsed_ms": 1471
+      },
+      {
+        "id": "843e02904098e5d073f870fd7afefea6d7548a706eb4302d0fb855719107fcf4",
+        "kind": "search",
+        "status": "ready",
+        "upper_cost_usd": 0.00075,
+        "usage": {},
+        "elapsed_ms": 581
+      },
+      {
+        "id": "4045b9b0c6f8f419e72f4f5c065a0ac15b59c8240c99c73b63b2368649cbf3e7",
+        "kind": "fetch",
+        "status": "ready",
+        "upper_cost_usd": 0.00075,
+        "usage": {},
+        "elapsed_ms": 6407
+      },
+      {
+        "id": "7f8131f429f1f780189c365960e33a3c8b3b47e9c169c4706f9070ce766b2aac",
+        "kind": "deepseek-v4-pro",
+        "status": "ready",
+        "upper_cost_usd": 0.00013,
+        "usage": {
+          "prompt_tokens": 83,
+          "completion_tokens": 5,
+          "total_tokens": 88,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 83
+        },
+        "elapsed_ms": 1216
+      },
+      {
+        "id": "35bed193eadcabfb899cb66046d7e1a1be915dd6dbfe1e6ea98a014bd0951275",
+        "kind": "deepseek-flash",
+        "status": "ready",
+        "upper_cost_usd": 0.00081,
+        "usage": {
+          "prompt_tokens": 1377,
+          "completion_tokens": 330,
+          "total_tokens": 1707,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 1377
+        },
+        "elapsed_ms": 1914
+      },
+      {
+        "id": "a1240fd7eed4cba8591c1a5aa72330ed2a4918801f794b06142261db5a6056c7",
+        "kind": "deepseek-flash",
+        "status": "ready",
+        "upper_cost_usd": 0.000843,
+        "usage": {
+          "prompt_tokens": 1377,
+          "completion_tokens": 358,
+          "total_tokens": 1735,
+          "prompt_tokens_details": {
+            "cached_tokens": 1152
+          },
+          "prompt_cache_hit_tokens": 1152,
+          "prompt_cache_miss_tokens": 225
+        },
+        "elapsed_ms": 2692
+      },
+      {
+        "id": "9d30c27539ee102f18a39fbe4642406e3f6bbd3f447ad51c69796aa040694b79",
+        "kind": "deepseek-flash",
+        "status": "ready",
+        "upper_cost_usd": 0.00085,
+        "usage": {
+          "prompt_tokens": 1377,
+          "completion_tokens": 364,
+          "total_tokens": 1741,
+          "prompt_tokens_details": {
+            "cached_tokens": 1152
+          },
+          "prompt_cache_hit_tokens": 1152,
+          "prompt_cache_miss_tokens": 225
+        },
+        "elapsed_ms": 2221
+      },
+      {
+        "id": "4429938abba6f8e8432fd3355026512e751ffeb8f195c1e180a6712a424ed22e",
+        "kind": "deepseek-flash",
+        "status": "ready",
+        "upper_cost_usd": 0.000855,
+        "usage": {
+          "prompt_tokens": 1608,
+          "completion_tokens": 310,
+          "total_tokens": 1918,
+          "prompt_tokens_details": {
+            "cached_tokens": 0
+          },
+          "prompt_cache_hit_tokens": 0,
+          "prompt_cache_miss_tokens": 1608
+        },
+        "elapsed_ms": 2393
+      },
+      {
+        "id": "a964b30e2b3b025d4f70091ffdd71270995f02987314f130e2dd1a94ffae91fc",
+        "kind": "deepseek-flash",
+        "status": "ready",
+        "upper_cost_usd": 0.000862,
+        "usage": {
+          "prompt_tokens": 1608,
+          "completion_tokens": 316,
+          "total_tokens": 1924,
+          "prompt_tokens_details": {
+            "cached_tokens": 1408
+          },
+          "prompt_cache_hit_tokens": 1408,
+          "prompt_cache_miss_tokens": 200
+        },
+        "elapsed_ms": 1557
+      },
+      {
+        "id": "b729f7b655e40726f3a992f2f391d7050f31bf07f9cef5f19d8bde2887638529",
+        "kind": "deepseek-flash",
+        "status": "ready",
+        "upper_cost_usd": 0.00086,
+        "usage": {
+          "prompt_tokens": 1608,
+          "completion_tokens": 314,
+          "total_tokens": 1922,
+          "prompt_tokens_details": {
+            "cached_tokens": 1408
+          },
+          "prompt_cache_hit_tokens": 1408,
+          "prompt_cache_miss_tokens": 200
+        },
+        "elapsed_ms": 1921
+      }
+    ]
+  },
+  "human_acceptance": "pending",
+  "scope": "Одинаковый ограниченный корпус; не поиск всего интернета."
+}

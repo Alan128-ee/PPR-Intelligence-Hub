@@ -1,0 +1,14 @@
+{
+  "version": "stage09-acceptance-v4",
+  "hashes": {
+    "input": "0c2798ddb4d5f479ec18dfc21f02125aa8f2c401409c584d8a425d7bee20f7a6",
+    "reference": "9b26046656af7a8a863aebd3aafc96c10caefdd6e28ee355f3e4388fbfb7dcf4",
+    "payload": "9a9873e9772becd410f45391e287324e1523831081d98af70c5001b1a3932445"
+  },
+  "frozen_before_runs": true,
+  "trials": 3,
+  "previous_upper_cost_usd": 0.004735,
+  "maximum_additional_usd": 0.013713,
+  "maximum_cumulative_usd": 0.018448,
+  "reason": "v3: состав публикаций менялся 1/4/3; проверяется предварительная шкала и temperature=0. Состав эталона не менялся."
+}

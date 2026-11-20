@@ -1,0 +1,14 @@
+{
+  "version": "stage09-acceptance-v3",
+  "frozen_before_runs": true,
+  "hashes": {
+    "input": "2358831a40cf47b2a7af24d284fb89984d2b0f705532f6c30595d6d08f2c85d5",
+    "reference": "7e3222f637d913066074cc325a465e3cb806d69cb1ec56a743262d911ab60a2a",
+    "payload": "c133e14d7070424e67a671d0e2e9e0f8e8be771c08e491806562ff9e51d6d348"
+  },
+  "trials": 3,
+  "previous_upper_cost_usd": 0.002232,
+  "maximum_additional_usd": 0.012648,
+  "maximum_cumulative_usd": 0.01488,
+  "human_reference": "pending"
+}

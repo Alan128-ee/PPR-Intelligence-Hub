@@ -129,7 +129,7 @@ def render_pptx(snapshot, version, checksum):
         return item
 
     cover = slide('ППР Intelligence Hub', True)
-    fill_text(cover, f'Дайджест · версия {version}\n{snapshot["date_from"]} — {snapshot["date_to"]}\n{snapshot["coverage"]}', 0.65, 2.2, 12, 2, 24)
+    fill_text(cover, f'Дайджест · версия {version}\n{snapshot["date_from"]} — {snapshot["date_to"]}\n{snapshot["coverage"]}', 0.65, 2.2, 12, 3.8, 22)
     important = [event for event in snapshot['events'] if event['id'] in snapshot['important']]
     main = slide('Главное')
     fill_text(main, '\n'.join(event['title'] for event in important) or 'Нет событий с двумя независимыми подтверждениями.', 0.65, 2, 12, 3, 21)

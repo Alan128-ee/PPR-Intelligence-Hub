@@ -64,7 +64,7 @@ def reservation(path, payload):
     if path in ('/v1/tools/search','/v1/tools/fetch'): return 750
     if path != '/chat/completions' or payload.get('model') not in MODELS:
         raise PilotDenied('Метод не разрешён.')
-    if set(payload) - {'model','messages','max_tokens','thinking','response_format','stream'}:
+    if set(payload) - {'model','messages','max_tokens','thinking','response_format','stream','temperature'}:
         raise PilotDenied('Веб-инструменты и дополнительные параметры запрещены.')
     messages=payload.get('messages')
     if (not isinstance(messages,list) or not 1<=len(messages)<=4 or
@@ -72,6 +72,8 @@ def reservation(path, payload):
             or not isinstance(m['content'],str) for m in messages) or
         payload.get('response_format')!={'type':'json_object'}):
         raise PilotDenied('Только ограниченные текстовые JSON-запросы без файлов и изображений.')
+    if 'temperature' in payload and (type(payload['temperature']) not in (int,float) or not 0<=payload['temperature']<=2):
+        raise PilotDenied('Неверная температура.')
     maximum = payload.get('max_tokens')
     if type(maximum) is not int or not 1 <= maximum <= 1500 or payload.get('thinking') != {'type':'disabled'} or payload.get('stream') is not False:
         raise PilotDenied('Нужен ограниченный ответ без thinking/stream.')
@@ -95,10 +97,20 @@ class PilotClient:
     def __init__(self, authorized=False, transport=None):
         if not authorized: raise PilotDenied('Только явный операторский запуск этапа 09.')
         self.transport=transport
-    def request(self,path,payload):
+    def request(self,path,payload,*,acceptance_slot=None):
         validate_target(path,payload)
         reserve=reservation(path,payload)
-        identifier=hashlib.sha256(json.dumps([path,payload],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+        request_hash=hashlib.sha256(json.dumps([path,payload],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
+        identifier=request_hash
+        if acceptance_slot is not None:
+            if type(acceptance_slot) is not int or acceptance_slot not in (1,2,3):
+                raise PilotDenied('Разрешены только три приёмочных прогона.')
+            with db.Sessions() as database:
+                campaigns=[database.get(Setting,k) for k in ('live_acceptance_campaign','live_acceptance_campaign_v4')]
+                campaign=next((c for c in campaigns if c and c.value.get('request_hash')==request_hash),None)
+                if not campaign:
+                    raise PilotDenied('Приёмочный запрос не соответствует зафиксированному протоколу.')
+                identifier=hashlib.sha256((campaign.value['id']+':'+str(acceptance_slot)+':'+request_hash).encode()).hexdigest()
         key=credential() # Никаких ключей из environment и браузера.
         if key in json.dumps(payload): raise PilotDenied('Ключ не должен попадать в текст запроса.')
         with db.Sessions.begin() as database:

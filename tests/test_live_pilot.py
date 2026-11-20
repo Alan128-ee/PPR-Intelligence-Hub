@@ -120,3 +120,139 @@ def test_export_reuses_existing_snapshot(client,monkeypatch,tmp_path):
     assert first[0]['count']==1
     assert live_batch.export_periods([('2026-11-01','2026-11-10')])==first
     assert len(calls)==2
+
+
+def test_three_acceptance_trials_keep_cumulative_budget(live_ready):
+    from pathlib import Path
+    from backend.live_acceptance import run, prepare, payload_for
+    protocol=json.loads(Path('docs/evidence/stage09-acceptance-input.json').read_text(encoding='utf-8'))
+    reference=json.loads(Path('docs/evidence/stage09-reference.json').read_text(encoding='utf-8'))
+    calls=[]
+    events=[{'id':v['id'],'scores':[5]*5,'summary':v['title'][:90],'facts':[f['id'] for f in v['facts']]} for v in protocol['candidates'][:5]]
+    def mock(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(200,json={'id':'fixture-'+str(len(calls)),'model':'deepseek-flash',
+            'choices':[{'message':{'content':json.dumps({'events':events})},'finish_reason':'stop'}],
+            'usage':{'prompt_tokens':100,'completion_tokens':100}})
+    with db.Sessions.begin() as d:
+        d.get(LiveBudget,1).charged_micro=2232;d.get(LiveBudget,1).sealed=True
+    with pytest.raises(PilotDenied):prepare(protocol,reference)
+    client=PilotClient(authorized=True,transport=httpx.MockTransport(mock))
+    with pytest.raises(PilotDenied):client.request('/chat/completions',payload_for(protocol),acceptance_slot=1)
+    result=run(protocol,reference,authorized=True,client=client)
+    assert len(calls)==3 and calls[0]==calls[1]==calls[2]
+    assert result['spend']['upper_cost_usd']==0.002682 and result['spend']['sealed']
+    assert all(t['metrics']['candidate_recall']==1 and t['metrics']['fact_id_recall']==1 for t in result['trials'])
+    assert run(protocol,reference,authorized=True,client=client)==result and len(calls)==3
+    with pytest.raises(PilotDenied):client.request('/chat/completions',payload_for(protocol),acceptance_slot=4)
+    with pytest.raises(PilotDenied):client.request('/chat/completions',{**payload_for(protocol),'max_tokens':1499},acceptance_slot=1)
+    with pytest.raises(PilotDenied):prepare(protocol,{**reference,'version':'tampered'},authorized=True)
+
+
+def test_acceptance_preflight_cannot_reset_spend(live_ready):
+    from pathlib import Path
+    from backend.live_acceptance import prepare
+    protocol=json.loads(Path('docs/evidence/stage09-acceptance-input.json').read_text(encoding='utf-8'))
+    reference=json.loads(Path('docs/evidence/stage09-reference.json').read_text(encoding='utf-8'))
+    with db.Sessions.begin() as d:
+        d.get(LiveBudget,1).charged_micro=49000;d.get(LiveBudget,1).sealed=True
+    with pytest.raises(PilotDenied):prepare(protocol,reference,authorized=True)
+    with db.Sessions() as d:
+        assert report(d)['sealed'] and report(d)['upper_cost_usd']==0.049
+
+
+def test_acceptance_recovers_ready_responses_without_repaying(live_ready):
+    from pathlib import Path
+    from backend.live_acceptance import run
+    protocol=json.loads(Path('docs/evidence/stage09-acceptance-input.json').read_text(encoding='utf-8'))
+    reference=json.loads(Path('docs/evidence/stage09-reference.json').read_text(encoding='utf-8'))
+    events=[{'id':v['id'],'scores':[5]*5,'summary':v['title'][:90],'facts':[f['id'] for f in v['facts']]} for v in protocol['candidates'][:5]]
+    calls=[]
+    def mock(request):
+        calls.append(request)
+        answer={'events':events}
+        if len(calls)==2:answer['type']='json_object'
+        if len(calls)==3:answer.update(type='json_object',version=protocol['version'])
+        return httpx.Response(200,json={'choices':[{'message':{'content':json.dumps(answer)},'finish_reason':'stop'}],
+            'usage':{'prompt_tokens':100,'completion_tokens':100}})
+    result=run(protocol,reference,authorized=True,client=PilotClient(authorized=True,transport=httpx.MockTransport(mock)))
+    assert len(calls)==3 and result['trials'][1]['metrics']['schema_metadata_normalized'] is True
+    assert result['spend']['sealed']
+    assert run(protocol,reference,authorized=True,resume_remaining=True,client=PilotClient(authorized=True,transport=httpx.MockTransport(mock)))==result
+    assert len(calls)==3
+
+
+def test_followup_preserves_first_campaign_and_total(live_ready):
+    from pathlib import Path
+    from backend.live_acceptance import run,payload_for
+    from backend.models import Setting
+    protocol=json.loads(Path('docs/evidence/stage09-acceptance-input.json').read_text(encoding='utf-8'))
+    reference=json.loads(Path('docs/evidence/stage09-reference.json').read_text(encoding='utf-8'))
+    calls=[]
+    events=[{'id':v['id'],'scores':[5]*5,'summary':v['title'][:90],'facts':[f['id'] for f in v['facts']]} for v in protocol['candidates'][:5]]
+    def mock(request):
+        calls.append(json.loads(request.content))
+        return httpx.Response(200,json={'id':'fixture-'+str(len(calls)),
+            'choices':[{'message':{'content':json.dumps({'events':events})},'finish_reason':'stop'}],
+            'usage':{'prompt_tokens':100,'completion_tokens':100}})
+    cli=PilotClient(authorized=True,transport=httpx.MockTransport(mock))
+    first=run(protocol,reference,authorized=True,client=cli)
+    p4={**protocol,'version':'stage09-acceptance-v4'};r4={**reference,'version':p4['version']}
+    second=run(p4,r4,authorized=True,client=cli)
+    assert len(calls)==6 and calls[3]==calls[4]==calls[5] and calls[3]['temperature']==0
+    assert 'temperature' not in calls[0]
+    assert second['spend']['upper_cost_usd']==0.0009 and second['spend']['sealed']
+    assert run(protocol,reference,authorized=True,client=cli)==first and len(calls)==6
+    with db.Sessions() as d:
+        assert d.get(Setting,'live_acceptance_results') and d.get(Setting,'live_acceptance_results_v4')
+
+
+def test_resume_reuses_completed_cells_after_validation_failure(live_ready,monkeypatch):
+    from pathlib import Path
+    from backend import live_acceptance
+    protocol=json.loads(Path('docs/evidence/stage09-acceptance-input.json').read_text(encoding='utf-8'))
+    reference=json.loads(Path('docs/evidence/stage09-reference.json').read_text(encoding='utf-8'))
+    events=[{'id':v['id'],'scores':[5]*5,'summary':v['title'][:90],'facts':[f['id'] for f in v['facts']]} for v in protocol['candidates'][:5]]
+    calls=[]
+    def mock(request):
+        calls.append(request)
+        return httpx.Response(200,json={'choices':[{'message':{'content':json.dumps({'events':events})},'finish_reason':'stop'}],
+            'usage':{'prompt_tokens':100,'completion_tokens':100}})
+    cli=PilotClient(authorized=True,transport=httpx.MockTransport(mock))
+    original=live_acceptance.evaluate
+    def broken(*args):
+        if len(calls)==2:raise PilotDenied('fixture validator failure')
+        return original(*args)
+    monkeypatch.setattr(live_acceptance,'evaluate',broken)
+    with pytest.raises(PilotDenied):live_acceptance.run(protocol,reference,authorized=True,client=cli)
+    assert len(calls)==2
+    with db.Sessions() as d:assert report(d)['sealed']
+    monkeypatch.setattr(live_acceptance,'evaluate',original)
+    result=live_acceptance.run(protocol,reference,authorized=True,resume_remaining=True,client=cli)
+    assert len(calls)==3 and result['spend']['sealed'] and len(result['trials'])==3
+
+
+def test_acceptance_publish_preserves_archive_and_reuses_files(live_ready,monkeypatch):
+    from pathlib import Path
+    from backend.live_acceptance import run,publish
+    from backend import live_batch
+    from backend.models import Setting
+    monkeypatch.setattr(live_batch,'template_for',lambda d:'temporary-v1')
+    protocol=json.loads(Path('docs/evidence/stage09-acceptance-v4-input.json').read_text(encoding='utf-8'))
+    reference=json.loads(Path('docs/evidence/stage09-reference-v4.json').read_text(encoding='utf-8'))
+    events=[{'id':v['id'],'scores':[5]*5,'summary':v['title'][:90],'facts':[f['id'] for f in v['facts']]} for v in protocol['candidates'][:5]]
+    def mock(request):return httpx.Response(200,json={'choices':[{'message':{'content':json.dumps({'events':events})},'finish_reason':'stop'}],
+            'usage':{'prompt_tokens':100,'completion_tokens':100}})
+    with db.Sessions.begin() as d:
+        d.add(Setting(key='live_pilot_news',value={'items':[{'id':'previous'}]}))
+        d.add(Setting(key='live_pilot_exports',value={'items':[]}))
+    run(protocol,reference,authorized=True,client=PilotClient(authorized=True,transport=httpx.MockTransport(mock)))
+    before=None
+    with db.Sessions() as d:before=report(d)
+    first=publish(protocol)
+    assert len(first)==2 and publish(protocol)==first
+    with db.Sessions() as d:
+        assert report(d)==before
+        assert d.get(Setting,'live_pilot_archive_before_v4').value['live_pilot_news']['items']==[{'id':'previous'}]
+        assert len(d.get(Setting,'live_pilot_news').value['items'])==5
+    with pytest.raises(PilotDenied):publish({**protocol,'period':['1900-01-01','1900-01-02']})

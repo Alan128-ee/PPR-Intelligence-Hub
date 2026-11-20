@@ -320,12 +320,16 @@ def live_report(database=Depends(db.session)):
     result=report(database)
     result['news']=setting(database,'live_pilot_news',{'items':[]})['items']
     result['exports']=setting(database,'live_pilot_exports',{'items':[]})['items']
+    from backend.live_acceptance import summary
+    result['acceptance']=summary(database)
     return result
 
 
 @router.get('/live/files/{identifier}/{kind}')
 def live_file(identifier: str, kind: Literal['html','pptx'], database=Depends(db.session)):
-    allowed=setting(database,'live_pilot_exports',{'items':[]})['items']
+    allowed=list(setting(database,'live_pilot_exports',{'items':[]})['items'])
+    archive=setting(database,'live_pilot_archive_before_v4',{})
+    allowed+=archive.get('live_pilot_exports',{}).get('items',[])
     if not any(item.get(kind)==identifier for item in allowed):
         fail(404,'NOT_FOUND','Файл не найден.')
     return FileResponse(storage.blob_path(identifier,'exports',kind),media_type='text/html' if kind=='html' else 'application/vnd.openxmlformats-officedocument.presentationml.presentation',filename='ppr-live.'+kind)

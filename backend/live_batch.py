@@ -63,14 +63,15 @@ def export_periods(periods):
         record=database.get(Setting,'live_pilot_news')
         if not record: raise PilotDenied('Нет проверенных LIVE-данных.')
         events=record.value['items'];template=template_for(database)
+        coverage=record.value.get('coverage','Ограниченный LIVE-пилот. Полнота не измерена; собственных новостей ППР в выборке нет.')
         previous=database.get(Setting,'live_pilot_exports')
         existing=previous.value['items'] if previous else []
     files=[]
     for start,end in periods:
         chosen=[item for item in events if item['status']=='published' and start<=item['publication_date']<=end]
         snapshot={'mode':'LIVE','date_from':start,'date_to':end,'topics':list(TOPICS),'events':chosen,'important':[],
-            'detail':'standard','coverage':'Ограниченный LIVE-пилот. Полнота не измерена; собственных новостей ППР в выборке нет.',
-            'template':template,'render_version':3,'public_origin':''}
+            'detail':'standard','coverage':coverage,
+            'template':template,'render_version':4,'public_origin':''}
         checksum=hashlib.sha256(json.dumps(snapshot,ensure_ascii=False,sort_keys=True).encode()).hexdigest()
         cached=next((item for item in existing if item['period']==start+' — '+end and item['snapshot_hash']==checksum),None)
         if cached:

@@ -103,10 +103,11 @@ function Panel({ tab, csrf }: { tab: Tab; csrf: string }) {
         const result = value as { upper_cost_usd: number; budget_usd: number; sealed: boolean;
           calls: { id: string; kind: string; status: string; upper_cost_usd: number }[];
           news: { id: string; title: string; summary: string; publication_date: string; score: number; status: string; evidence: { url: string; name: string }[] }[];
-          exports: { period: string; html: string; pptx: string }[] };
+          exports: { period: string; html: string; pptx: string }[]; acceptance?: { trials: number; stable_selection: boolean; minimum_published_recall: number; scope: string; score_calibration: string } | null };
         return <><p>LIVE-пилот отделён от DEMO. Автообновление выключено. Платный запуск доступен только оператору с доступом к Docker, через сайт он недоступен.</p>
           <p>Верхняя тарифная оценка: ${result.upper_cost_usd.toFixed(6)} из ${result.budget_usd.toFixed(2)}. {result.sealed ? 'Пилот закрыт.' : 'Новые расходы требуют явного операторского запуска.'}</p>
           <p>Запросов в журнале: {result.calls.length}. Это ограниченная выборка, полнота не подтверждена.</p>
+          {result.acceptance && <p>Контрольных прогонов: {result.acceptance.trials}. Отбор {result.acceptance.stable_selection ? 'совпадает' : 'различается'}. Полнота опубликованных событий в эталоне: {Math.round(result.acceptance.minimum_published_recall * 100)}%. {result.acceptance.scope} {result.acceptance.score_calibration}</p>}
           {result.exports.map(item => <p key={item.period}>{item.period}: <a href={`/api/admin/live/files/${item.html}/html`}>HTML</a> · <a href={`/api/admin/live/files/${item.pptx}/pptx`}>PPTX</a></p>)}
           <label>Поиск в LIVE-архиве<input value={liveQuery} onChange={event => setLiveQuery(event.target.value)} maxLength={150} placeholder="Без внешних запросов" /></label>
           {result.news.filter(item => (item.title+' '+item.summary).toLocaleLowerCase('ru-RU').includes(liveQuery.toLocaleLowerCase('ru-RU'))).map(item => <article key={item.id}><h3>{item.title}</h3><small>LIVE · {item.publication_date} · {item.score}/100 · {item.status === 'filtered' ? 'Исключено из выпуска: оценка ниже 40' : 'Допущено в выпуск'}</small><p>{item.summary}</p>{item.evidence.map(source => <p key={source.url}><a href={source.url} target="_blank" rel="noopener noreferrer">{source.name}</a></p>)}</article>)}

@@ -1,0 +1,52 @@
+[
+  {
+    "id": "kartline-2026-11-09",
+    "url": "https://kartline.ru/index.php/news",
+    "final_url": "https://kartline.ru/index.php/news",
+    "http_status": 200,
+    "bytes_read": 403786,
+    "body_sha256": "603b90ff2a64d1f6eab1959a930d40b45256cfa66555864ec4422ab79ccb1c1c",
+    "checked_on": "2026-11-20",
+    "date_check": "agent_browser_verified",
+    "human_check": "pending",
+    "opened_via_page_tool": true,
+    "opening_scope": "Просмотр страницы инструментом и сверка агентом; независимый ручной протокол не получен."
+  },
+  {
+    "id": "cbr-32996",
+    "url": "https://www.cbr.ru/press/event/?id=32996",
+    "error": "URLError",
+    "human_check": "pending",
+    "opened_via_page_tool": true,
+    "opening_scope": "Просмотр страницы инструментом и сверка агентом; независимый ручной протокол не получен."
+  },
+  {
+    "id": "cbr-32995",
+    "url": "https://www.cbr.ru/press/event/?id=32995",
+    "error": "URLError",
+    "human_check": "pending",
+    "opened_via_page_tool": true,
+    "opening_scope": "Просмотр страницы инструментом и сверка агентом; независимый ручной протокол не получен."
+  },
+  {
+    "id": "ppr-article-20261101",
+    "url": "https://www.petrolplus.ru/article/",
+    "error": "URLError",
+    "human_check": "pending",
+    "opened_via_page_tool": true,
+    "opening_scope": "Просмотр страницы инструментом и сверка агентом; независимый ручной протокол не получен."
+  },
+  {
+    "id": "interfax-1129911",
+    "url": "https://m.interfax.ru/1129911",
+    "final_url": "https://m.interfax.ru/1129911",
+    "http_status": 200,
+    "bytes_read": 15602,
+    "body_sha256": "55fcfc87eed9a9aeeb29c1a319c73a89efed2c5ec5ac88e61bf2081fbf6ab692",
+    "checked_on": "2026-11-20",
+    "date_check": "agent_browser_verified",
+    "human_check": "pending",
+    "opened_via_page_tool": true,
+    "opening_scope": "Просмотр страницы инструментом и сверка агентом; независимый ручной протокол не получен."
+  }
+]
