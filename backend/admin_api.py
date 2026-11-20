@@ -52,7 +52,7 @@ class SettingsPatch(BaseModel):
 
 @router.get('/settings')
 def settings(database=Depends(db.session)):
-    return {**DEFAULTS, **setting(database, 'app_settings', {}), 'mode': MODE, 'paid_enabled': False, 'schedule_enabled': False}
+    return {**DEFAULTS, **setting(database, 'app_settings', {}), 'mode': MODE, 'paid_enabled': False, 'manual_paid_enabled':bool(setting(database,'manual_paid_enabled',{}).get('enabled')), 'schedule_enabled': False}
 
 
 @router.patch('/settings')
@@ -60,7 +60,7 @@ def patch_settings(value: SettingsPatch, database=Depends(db.session)):
     if value.schedule_enabled:
         fail(409, 'SCHEDULE_DISABLED', 'Автообновление отключено владельцем.')
     if value.mode not in (None, MODE) or value.paid_enabled:
-        fail(409, 'PAID_DISABLED', 'LIVE и платные вызовы отключены до отдельного разрешения.')
+        fail(409, 'PAID_DISABLED', 'Автоматический LIVE-транспорт отключён. Доступ к ручному сбору настраивается отдельно.')
     if value.active_provider == 'custom' and not database.get(Setting, 'provider:custom'):
         fail(422, 'PROVIDER_NOT_CONFIGURED', 'Сначала настройте совместимый провайдер.')
     write(database, 'app_settings', {**DEFAULTS, **setting(database, 'app_settings', {}),
@@ -333,3 +333,19 @@ def live_file(identifier: str, kind: Literal['html','pptx'], database=Depends(db
     if not any(item.get(kind)==identifier for item in allowed):
         fail(404,'NOT_FOUND','Файл не найден.')
     return FileResponse(storage.blob_path(identifier,'exports',kind),media_type='text/html' if kind=='html' else 'application/vnd.openxmlformats-officedocument.presentationml.presentation',filename='ppr-live.'+kind)
+
+
+class ManualAccess(BaseModel):
+    enabled: bool
+
+
+@router.patch('/manual-access')
+def manual_access(value: ManualAccess,database=Depends(db.session)):
+    from backend.models_live import LiveBudget
+    if value.enabled:
+        budget=database.get(LiveBudget,1);provider=database.get(Setting,'provider:deepseek')
+        if not provider or not provider.value.get('encrypted_secret') or not budget or budget.charged_micro>=50000:
+            fail(409,'PAID_DISABLED','Нужен подключённый ключ и остаток общего лимита $0.05.')
+    database.merge(Setting(key='manual_paid_enabled',value={'enabled':value.enabled}))
+    audit(database,'manual_paid_access_changed');database.commit()
+    return {'enabled':value.enabled,'schedule_enabled':False}

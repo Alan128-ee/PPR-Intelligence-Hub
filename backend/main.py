@@ -1,3 +1,4 @@
+from backend.public_data import dataset
 import asyncio
 from contextlib import asynccontextmanager, suppress
 from datetime import date
@@ -68,8 +69,11 @@ def ready(database=Depends(session)):
 
 @app.get('/api/status')
 def status(database=Depends(session)):
-    refresh = database.get(Setting, 'last_refresh')
-    return {'mode': MODE, 'paid_enabled': False, 'topics': TOPICS, 'today': today().isoformat(),
+    refresh = database.get(Setting, 'last_live_refresh' if dataset(database)=='LIVE' else 'last_refresh')
+    from backend.manual_live import enabled
+    from backend.models_live import LiveBudget
+    budget=database.get(LiveBudget,1)
+    return {'mode': dataset(database), 'remaining_usd':max(0,50000-(budget.charged_micro if budget else 0))/1000000, 'paid_enabled': enabled(database), 'topics': TOPICS, 'today': today().isoformat(),
             'last_refresh': refresh.value if refresh else None}
 
 
@@ -82,7 +86,7 @@ def news(topic: str = '', date_from: date | None = Query(None, alias='from'), da
         fail(422, 'INVALID_FILTER', 'Указан неподдерживаемый фильтр.')
     if (date_from and date_to and date_from > date_to) or any(day > today() for day in (date_from, date_to) if day):
         fail(422, 'INVALID_PERIOD', 'Проверьте даты периода. Будущие даты не допускаются.')
-    query = select(Event).where(Event.dataset == MODE)
+    query = select(Event).where(Event.dataset == dataset(database))
     if not archive:
         query = query.where(Event.status == 'published')
     if topic:
@@ -101,14 +105,14 @@ def news(topic: str = '', date_from: date | None = Query(None, alias='from'), da
              (not source or any(source.casefold() in entry['name'].casefold() for entry in item['evidence'])) and
              (not importance or levels[importance][0] <= item['score'] <= levels[importance][1])]
     offset = (page - 1) * page_size
-    return {'items': items[offset:offset + page_size], 'total': len(items), 'coverage': 'fixture',
+    return {'items': items[offset:offset + page_size], 'total': len(items), 'coverage': 'partial' if dataset(database)=='LIVE' else 'fixture',
             'counts': {key: sum(item['topic'] == key for item in items) for key in TOPICS}}
 
 
 @app.get('/api/news/{event_id}')
 def detail(event_id: str, database=Depends(session)):
     event = database.get(Event, event_id)
-    if not event or event.dataset != MODE:
+    if not event or event.dataset != dataset(database):
         fail(404, 'NOT_FOUND', 'Событие не найдено.')
     return event_record(event)
 
@@ -122,19 +126,19 @@ def seed_evidence():
 def sources(database=Depends(session)):
     fields = ('id', 'name', 'section_url', 'topic', 'kind', 'trust', 'enabled', 'status', 'last_checked', 'last_success', 'access_policy', 'frequency')
     return {'items': [{key: getattr(source, key) for key in fields} for source in
-                      database.scalars(select(Source).where(Source.dataset == MODE).order_by(Source.name))]}
+                      database.scalars(select(Source).where(Source.dataset.in_(['DEMO','LIVE']) if dataset(database)=='LIVE' else Source.dataset=='DEMO').order_by(Source.name)) if dataset(database)=='DEMO' or 'fixture.ppr.invalid' not in source.section_url]}
 
 
 @app.get('/api/competitors')
 def competitors(database=Depends(session)):
     return {'items': [event_record(event) for event in database.scalars(select(Event).where(
-        Event.dataset == MODE, Event.topic == 'competitors', Event.status == 'published').order_by(Event.publication_date.desc()))]}
+        Event.dataset == dataset(database), Event.topic == 'competitors', Event.status == 'published').order_by(Event.publication_date.desc()))]}
 
 
 @app.get('/api/calendar')
 def calendar(database=Depends(session)):
     return {'items': [event_record(event) for event in database.scalars(select(Event).where(
-        Event.dataset == MODE, Event.topic == 'law', Event.status == 'published').order_by(Event.publication_date.desc()))
+        Event.dataset == dataset(database), Event.status == 'published').order_by(Event.publication_date.desc()))
         if event.data.get('calendar')]}
 
 

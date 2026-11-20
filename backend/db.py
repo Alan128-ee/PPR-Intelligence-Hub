@@ -27,3 +27,4 @@ Sessions = sessionmaker(engine, expire_on_commit=False)
 def session():
     with Sessions() as database:
         yield database
+        if database.info.pop('public_projection_pending',False):database.commit()

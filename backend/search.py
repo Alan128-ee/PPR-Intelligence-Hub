@@ -1,3 +1,4 @@
+from backend.public_data import dataset
 import re
 from datetime import date
 from time import monotonic, time
@@ -56,7 +57,7 @@ def search(value: SearchInput, database=Depends(session)):
     if len(query) < 2:
         fail(422, 'INVALID_INPUT', 'Введите поисковый запрос.')
     start, end = period(value.date_from, value.date_to)
-    filters = (Event.dataset == MODE, Event.status == 'published', Event.publication_date.between(start, end))
+    filters = (Event.dataset == dataset(database), Event.status == 'published', Event.publication_date.between(start, end))
     statement = select(Event).where(*filters)
     if value.topics:
         statement = statement.where(Event.topic.in_(value.topics))
@@ -69,7 +70,7 @@ def search(value: SearchInput, database=Depends(session)):
         lex = database.execute(text("SELECT id FROM events WHERE dataset=:mode AND status='published' AND publication_date BETWEEN :start AND :end "
             "AND to_tsvector('russian', title || ' ' || summary) @@ websearch_to_tsquery('russian', :query) "
             "ORDER BY ts_rank_cd(to_tsvector('russian', title || ' ' || summary), websearch_to_tsquery('russian', :query)) DESC, id LIMIT 100"),
-            {'mode': MODE, 'start': start, 'end': end, 'query': query}).scalars().all()
+            {'mode': dataset(database), 'start': start, 'end': end, 'query': query}).scalars().all()
         lex = [key for key in lex if key in ids]
     else:
         frequencies = {row.id: sum(token in f'{row.title} {row.summary}'.casefold() for token in tokens) for row in rows}
@@ -85,16 +86,16 @@ def search(value: SearchInput, database=Depends(session)):
             ranks[key] = ranks.get(key, 0) + 1 / (60 + index)
             methods.setdefault(key, []).append(method)
     results = [{**event_record(ids[key]), 'match': methods[key]} for key in sorted(ranks, key=lambda key: (-ranks[key], key))[:30]]
-    coverage = database.scalars(select(Coverage).where(Coverage.dataset == MODE, Coverage.date_from <= end, Coverage.date_to >= start)).all()
+    coverage = database.scalars(select(Coverage).where(Coverage.dataset == dataset(database), Coverage.date_from <= end, Coverage.date_to >= start)).all()
     statuses = {row.status for row in coverage if not value.topics or row.topic in value.topics}
     database.add(SearchStat(id=str(uuid4()), created=time(), topics=value.topics, period_days=(end - start).days + 1,
                             results=len(results), elapsed_ms=int((monotonic() - started) * 1000)))
     database.commit()
-    messages = ['Покрытие ограничено локальным учебным набором.']
+    messages = ['Поиск по сохранённым LIVE-публикациям; покрытие ограничено.' if dataset(database)=='LIVE' else 'Покрытие ограничено локальным учебным набором.']
     if not semantic:
         messages.append('Локальная модель недоступна: выполнен только текстовый поиск.')
     job_id = None
-    if value.allow_web:
+    if value.allow_web and dataset(database)=='DEMO':
         local_start = max(start, date.fromordinal(max(1, end.toordinal() - 29)))
         payload = {'date_from': local_start.isoformat(), 'date_to': end.isoformat()}
         job = enqueue('refresh', f'search-fixture:{today()}:{local_start}:{end}', payload)
@@ -103,13 +104,13 @@ def search(value: SearchInput, database=Depends(session)):
         job_id = job.id
         messages.append('Поиск в сети отключен. Дополнительная проверка ограничена локальными источниками и 30 днями; повторите поиск после завершения задачи.')
     return {'items': results, 'coverage': 'partial' if statuses else 'not_checked',
-            'semantic': semantic, 'warning': ' '.join(messages), 'mode': MODE, 'job_id': job_id}
+            'semantic': semantic, 'warning': ' '.join(messages), 'mode': dataset(database), 'job_id': job_id}
 
 
 @router.get('/news/{event_id}/versions')
 def versions(event_id: str, limit: int = Query(40, ge=1, le=100), database=Depends(session)):
     event = database.get(Event, event_id)
-    if not event or event.dataset != MODE:
+    if not event or event.dataset != dataset(database):
         fail(404, 'NOT_FOUND', 'Событие не найдено.')
     return {'items': [item.snapshot for item in database.scalars(select(EventVersion).where(EventVersion.event_id == event_id)
                        .order_by(EventVersion.version.desc()).limit(limit))]}

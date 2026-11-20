@@ -1,3 +1,4 @@
+from backend.public_data import dataset
 from datetime import date
 from typing import Literal
 from uuid import uuid4
@@ -34,13 +35,13 @@ class DigestInput(ExportInput):
 
 def get_digest(database, record_id):
     record = database.get(Digest, record_id)
-    if not record or record.dataset != MODE:
+    if not record or record.dataset not in ('DEMO','LIVE'):
         fail(404, 'NOT_FOUND', 'Выпуск не найден.')
     return record
 
 
 def digest_data(record, preview=False):
-    result = {'id': record.id, 'mode': MODE, 'version': record.version, 'date_from': record.date_from, 'date_to': record.date_to,
+    result = {'id': record.id, 'mode': record.dataset, 'version': record.version, 'date_from': record.date_from, 'date_to': record.date_to,
               'topics': record.snapshot['topics'], 'coverage': record.snapshot['coverage'], 'formats': list(record.assets),
               'status': 'ready' if record.assets else 'snapshot', 'snapshot_hash': record.snapshot_hash}
     if preview:
@@ -62,7 +63,7 @@ def generate(value: DigestInput):
 @router.get('')
 def archive(date_from: date | None = Query(None, alias='from'), date_to: date | None = Query(None, alias='to'),
             topic: Topic | None = None, database=Depends(session)):
-    query = select(Digest).where(Digest.dataset == MODE)
+    query = select(Digest).where(Digest.dataset == dataset(database))
     if date_from or date_to:
         start, end = period(date_from, date_to)
         query = query.where(Digest.date_to >= start, Digest.date_from <= end)
@@ -91,4 +92,4 @@ def download(record_id: str, format: Format, database=Depends(session)):
         fail(404, 'NOT_FOUND', 'Формат еще не сформирован.')
     media = 'text/html; charset=utf-8' if format == 'html' else 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
     return FileResponse(blob_path(checksum, 'exports', format), media_type=media,
-                        filename=f'DEMO-PPR-{record.date_from}-{record.date_to}-v{record.version}.{format}')
+                        filename=f'{record.dataset}-PPR-{record.date_from}-{record.date_to}-v{record.version}.{format}')

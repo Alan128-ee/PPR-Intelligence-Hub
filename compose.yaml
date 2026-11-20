@@ -68,6 +68,22 @@ services:
       interval: 15s
       timeout: 8s
       retries: 8
+  manual-worker:
+    <<: *backend
+    profiles: [manual-live]
+    hostname: manual-worker
+    command: [celery, -A, backend.workers:queue, worker, -Q, manual-live, -n, manual@manual-worker, --concurrency=1, --loglevel=WARNING]
+    networks: [demo, live_egress]
+    mem_limit: 512m
+    cpus: 0.5
+    restart: unless-stopped
+    depends_on:
+      backend: {condition: service_healthy}
+    healthcheck:
+      test: [CMD, celery, -A, backend.workers:queue, inspect, ping, -d, manual@manual-worker, -t, '3']
+      interval: 60s
+      timeout: 8s
+      retries: 8
   beat:
     <<: *backend
     command: [celery, -A, backend.workers:queue, beat, --schedule=/data/beat-schedule, --loglevel=WARNING]
@@ -91,6 +107,8 @@ services:
       timeout: 5s
       retries: 15
 networks:
+  live_egress:
+    driver: bridge
   demo:
     internal: true
   entry:

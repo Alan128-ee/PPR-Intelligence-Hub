@@ -54,7 +54,7 @@ def dispatch(job_id):
 
 def recover():
     with db.Sessions() as database:
-        jobs = database.scalars(select(Job.id).where(Job.dataset == MODE, Job.status.not_in(TERMINAL),
+        jobs = database.scalars(select(Job.id).where(Job.dataset == MODE, Job.paid.is_(False), Job.status.not_in(TERMINAL),
                                 or_(Job.lease_until.is_(None), Job.lease_until < time())).order_by(Job.created).limit(20)).all()
     for job_id in jobs:
         dispatch(job_id)

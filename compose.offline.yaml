@@ -16,3 +16,7 @@ services:
   frontend:
     pull_policy: never
     build: !reset null
+
+  manual-worker:
+    pull_policy: never
+    build: !reset null

@@ -1,3 +1,4 @@
+from backend.public_data import dataset
 import csv
 import io
 import json
@@ -5,7 +6,7 @@ from datetime import date
 from typing import Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
@@ -26,6 +27,8 @@ class Refresh(BaseModel):
     date_from: date | None = None
     date_to: date | None = None
     initial_load: bool = False
+    mode: Literal['DEMO','LIVE'] = 'DEMO'
+    confirm_paid: bool = False
     idempotency_key: str = Field(default_factory=lambda: str(uuid4()), min_length=1, max_length=128)
 
 
@@ -48,12 +51,12 @@ def proposed_source(value, database):
         fail(422, 'INVALID_SOURCE', str(exc))
     if not value.name.strip():
         fail(422, 'INVALID_SOURCE', 'Укажите название источника.')
-    existing = database.scalar(select(Source).where(Source.dataset == MODE, Source.section_url == url))
+    existing = database.scalar(select(Source).where(Source.dataset == dataset(database), Source.section_url == url))
     if existing:
         return existing
     if f'://{FIXTURE_HOST}/' in url:
         fail(422, 'INVALID_SOURCE', 'Адрес учебного канала зарезервирован.')
-    return Source(id=str(uuid4()), dataset=MODE, name=value.name.strip(), section_url=url, topic=value.topic, kind=value.kind,
+    return Source(id=str(uuid4()), dataset=dataset(database), name=value.name.strip(), section_url=url, topic=value.topic, kind=value.kind,
                   trust=0, enabled=False, status='pending', frequency='daily',
                   access_policy='Адрес принят. Внешняя проверка в DEMO отключена.')
 
@@ -94,8 +97,14 @@ def import_catalog(value, database):
 
 
 @router.post('/news/refresh', status_code=202)
-def refresh(value: Refresh):
+def refresh(value: Refresh, request: Request):
     start, end = period(value.date_from, value.date_to, 30 if value.initial_load else 7)
+    if value.mode=='LIVE':
+        from backend.admin_auth import check_origin
+        from backend.manual_live import enqueue_manual
+        check_origin(request)
+        if not value.confirm_paid:fail(409,'PAID_CONFIRMATION','Подтвердите платный ручной сбор.')
+        return {'job_id':enqueue_manual(start,end),'mode':'LIVE','paid':True}
     job = enqueue('refresh', value.idempotency_key, {'date_from': start.isoformat(), 'date_to': end.isoformat()})
     if job.status not in TERMINAL:
         dispatch(job.id)

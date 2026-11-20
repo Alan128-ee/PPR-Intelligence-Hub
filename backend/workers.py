@@ -56,3 +56,9 @@ def schedule_backup(now=None):
     if job.status not in TERMINAL:
         dispatch(job.id)
     return job.id
+
+
+@queue.task(name='ppr.manual_refresh',acks_late=False,autoretry_for=())
+def manual_refresh(identifier):
+    from backend.manual_live import execute
+    execute(identifier)

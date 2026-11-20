@@ -25,7 +25,7 @@ function NewsScreen({ initial, archive = false }: { initial: Record<string, stri
     <label>Важность<select name="importance"><option value="">Любая</option><option value="high">Высокая</option><option value="medium">Средняя</option><option value="low">Низкая</option></select></label>
     <label>Сортировка<select name="sort"><option value="date">По дате</option><option value="importance">По важности</option></select></label>
     <div className="buttons"><button>Применить</button><button className="secondary" type="button" onClick={() => { setReset(value => value + 1); setFilters(''); setPage(1); }}>Сбросить</button></div>
-  </form><Result state={data}>{value => <><p className="meta">Найдено: {value.total}. Покрытие ограничено учебным набором.</p><EventList events={value.items} />
+  </form><Result state={data}>{value => <><p className="meta">Найдено: {value.total}. Покрытие текущего набора ограничено.</p><EventList events={value.items} />
     {value.total > 10 && <div className="buttons"><button disabled={page === 1} onClick={() => setPage(page - 1)}>Назад</button><span>Страница {page}</span><button disabled={page * 10 >= value.total} onClick={() => setPage(page + 1)}>Далее</button></div>}</>}</Result></>;
 }
 
@@ -42,7 +42,7 @@ function SearchScreen({ initial }: { initial: Record<string, string> }) {
     <label>Тема<select name="topic"><option value="">Все темы</option><TopicOptions /></select></label>
     <label className="check"><input name="web" type="checkbox" /> Разрешить дополнительный поиск по учебным данным</label><button>Подготовить поиск</button></form>
     {request && <div className="buttons"><span>Запрос: {request.get('q')}</span><button disabled={result.busy} onClick={result.run}>Искать</button></div>}
-    {result.error && <p role="alert">{result.error}</p>}{result.result && <><p className="hint">{result.result.warning ?? 'Покрытие ограничено учебным архивом.'}</p><EventList events={result.result.items} />
+    {result.error && <p role="alert">{result.error}</p>}{result.result && <><p className="hint">{result.result.warning ?? 'Покрытие сохранённого архива ограничено.'}</p><EventList events={result.result.items} />
     {result.result.job_id && <JobPanel key={result.result.job_id} id={result.result.job_id} />}</>}</>;
 }
 
@@ -102,10 +102,10 @@ function TopicFeed({ section }: { section: string }) {
         return day && (!dates.get('from') || day >= dates.get('from')!) && (!dates.get('to') || day <= dates.get('to')!); });
       return items.length ? <div className="table-wrap"><table><thead><tr><th>Дата</th><th>Событие</th><th>{calendar ? 'Тип и статус' : 'Условия и сопоставимость'}</th><th>Подтверждение</th></tr></thead><tbody>
         {items.map(item => <tr key={item.id}><td>{calendar ? item.calendar?.date : item.publication_date}</td><td><Link href={`/news/${item.id}`}>{item.title}</Link></td>
-          <td>{calendar ? <>{dateType(item.calendar!.date_type)} · {item.calendar!.law_status === 'published' ? 'Опубликовано (учебный сценарий)' : 'Статус неизвестен'}</> :
+          <td>{calendar ? <>{dateType(item.calendar!.date_type)} · {item.calendar!.law_status === 'published' ? 'Опубликовано' : 'Статус неизвестен'}</> :
             <>{item.comparison?.confirmed ?? 'Нет данных.'}<br/>Тариф: {item.comparison?.tariff ?? 'неизвестен'} · Покрытие: {item.comparison?.coverage ?? 'неизвестно'}</>}</td>
           <td>{item.evidence.map(entry => <p key={entry.id}><a href={entry.url}>{entry.name}</a> · {entry.date}</p>)}</td></tr>)}
-      </tbody></table></div> : <p>По выбранным датам учебных событий нет.</p>;
+      </tbody></table></div> : <p>По выбранным датам подтверждённых событий нет.</p>;
     }}</Result></>;
 }
 

@@ -1,3 +1,4 @@
+from backend.public_data import dataset
 import io
 import os
 from datetime import date
@@ -62,19 +63,19 @@ def snapshot_for(database, payload):
     start, end = map(date.fromisoformat, (payload['date_from'], payload['date_to']))
     config = {key: payload[key] for key in ('date_from', 'date_to', 'topics', 'max_events', 'detail')}
     signature = digest_hash(config)
-    ranked = database.scalars(select(Event).where(Event.dataset == MODE, Event.status == 'published',
+    ranked = database.scalars(select(Event).where(Event.dataset == dataset(database), Event.status == 'published',
         Event.topic.in_(config['topics']), Event.publication_date.between(start, end)).order_by(Event.score.desc(),
         Event.publication_date.desc(), Event.id).limit(config['max_events'])).all()
     events = [event_record(event) for event in ranked]
-    snapshot = {**config, 'mode': MODE, 'events': events, 'template': template_for(database), 'coverage': 'Учебный набор, покрытие ограничено.',
+    snapshot = {**config, 'mode': dataset(database), 'events': events, 'template': template_for(database), 'coverage': 'Сохранённые LIVE-публикации, покрытие ограничено.' if dataset(database)=='LIVE' else 'Учебный набор, покрытие ограничено.',
                 'important': [item['id'] for item in events if item['important']][:5], 'schema_version': 1,
                 'public_origin': PUBLIC_ORIGIN, 'render_version': 2}
     checksum = digest_hash(snapshot)
-    existing = database.scalar(select(Digest).where(Digest.dataset == MODE, Digest.snapshot_hash == checksum))
+    existing = database.scalar(select(Digest).where(Digest.dataset == dataset(database), Digest.snapshot_hash == checksum))
     if existing:
         return existing
-    last = database.scalar(select(func.max(Digest.version)).where(Digest.dataset == MODE, Digest.signature == signature)) or 0
-    record = Digest(id=str(uuid4()), dataset=MODE, signature=signature, snapshot_hash=checksum,
+    last = database.scalar(select(func.max(Digest.version)).where(Digest.dataset == dataset(database), Digest.signature == signature)) or 0
+    record = Digest(id=str(uuid4()), dataset=dataset(database), signature=signature, snapshot_hash=checksum,
                     date_from=start, date_to=end, version=last + 1, created=time(), snapshot=snapshot)
     database.add(record)
     database.flush()
@@ -173,7 +174,7 @@ def process_digest(job_id, token, payload):
     with db.Sessions.begin() as database:
         tick(database, job_id, token, 'persisting')
         record = database.get(Digest, payload['digest_id']) if 'digest_id' in payload else snapshot_for(database, payload)
-        if not record or record.dataset != MODE:
+        if not record or record.dataset not in ('DEMO','LIVE'):
             raise ValueError('Выпуск не найден.')
         identifier = record.id
     for format in payload['formats']:

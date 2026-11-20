@@ -42,6 +42,10 @@ services:
     mem_limit: 1024m
     cpus: 1.0
     healthcheck: {interval: 60s, start_period: 30s}
+  manual-worker:
+    <<: *cloud-backend
+    mem_limit: 512m
+    cpus: 0.5
   beat:
     <<: *cloud-backend
     mem_limit: 128m

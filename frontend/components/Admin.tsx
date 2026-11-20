@@ -71,11 +71,13 @@ function Panel({ tab, csrf }: { tab: Tab; csrf: string }) {
         const setting = value as { budget_rub: number; schedule_enabled: boolean; active_provider: string };
         return <form className="filter-grid" onSubmit={event => submit(event, form => void mutate('settings', json({ budget_rub: Number(form.get('budget')),
           schedule_enabled: form.has('schedule'), active_provider: form.get('provider') }, 'PATCH', headers)))}>
-          <p>DEMO: внешние вызовы выключены. Расходы отдельного пилота — во вкладке «LIVE-проверка».</p>
+          <p>Ручной сбор запускается на главной с подтверждением расхода. Расписание выключено. Расходы — во вкладке «LIVE-проверка».</p>
           <label>Бюджет в месяц, ₽<input name="budget" type="number" min="1" max="1000000" defaultValue={setting.budget_rub} required /></label>
           <label>Провайдер<select name="provider" defaultValue={setting.active_provider}><option value="deepseek">DeepSeek</option><option value="custom">Совместимый</option></select></label>
           <label className="check"><input type="checkbox" name="schedule" checked={false} disabled readOnly/> Автообновление отключено владельцем</label>
           <button disabled={busy}>Сохранить</button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => void mutate('manual-access', json({ enabled: true }, 'PATCH', headers))}>Разрешить ручной платный сбор</button>
+          <button type="button" className="secondary" disabled={busy} onClick={() => void mutate('manual-access', json({ enabled: false }, 'PATCH', headers))}>Запретить ручной платный сбор</button>
         </form>;
       }
       if (tab === 'providers') {
@@ -104,8 +106,8 @@ function Panel({ tab, csrf }: { tab: Tab; csrf: string }) {
           calls: { id: string; kind: string; status: string; upper_cost_usd: number }[];
           news: { id: string; title: string; summary: string; publication_date: string; score: number; status: string; evidence: { url: string; name: string }[] }[];
           exports: { period: string; html: string; pptx: string }[]; acceptance?: { trials: number; stable_selection: boolean; minimum_published_recall: number; scope: string; score_calibration: string } | null };
-        return <><p>LIVE-пилот отделён от DEMO. Автообновление выключено. Платный запуск доступен только оператору с доступом к Docker, через сайт он недоступен.</p>
-          <p>Верхняя тарифная оценка: ${result.upper_cost_usd.toFixed(6)} из ${result.budget_usd.toFixed(2)}. {result.sealed ? 'Пилот закрыт.' : 'Новые расходы требуют явного операторского запуска.'}</p>
+        return <><p>LIVE отделён от DEMO. Автообновление выключено. Пользователи с общим паролем сайта могут подтвердить ручной платный сбор на главной; общий лимит сохраняется.</p>
+          <p>Верхняя тарифная оценка: ${result.upper_cost_usd.toFixed(6)} из ${result.budget_usd.toFixed(2)}. {result.sealed ? 'Предыдущие операции завершены; следующий сбор требует ручного подтверждения.' : 'Выполняется подтверждённый ручной сбор.'}</p>
           <p>Запросов в журнале: {result.calls.length}. Это ограниченная выборка, полнота не подтверждена.</p>
           {result.acceptance && <p>Контрольных прогонов: {result.acceptance.trials}. Отбор {result.acceptance.stable_selection ? 'совпадает' : 'различается'}. Полнота опубликованных событий в эталоне: {Math.round(result.acceptance.minimum_published_recall * 100)}%. {result.acceptance.scope} {result.acceptance.score_calibration}</p>}
           {result.exports.map(item => <p key={item.period}>{item.period}: <a href={`/api/admin/live/files/${item.html}/html`}>HTML</a> · <a href={`/api/admin/live/files/${item.pptx}/pptx`}>PPTX</a></p>)}

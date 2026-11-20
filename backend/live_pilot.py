@@ -18,7 +18,7 @@ from backend.models_live import LiveBudget, LiveCall
 LIMIT_MICRO = 50_000
 PRICING_DATE = '2026-11-20'
 MODELS = {'deepseek-flash': (0.3, 1.2), 'deepseek-v4-pro': (1.32, 3.96)}
-SOURCE_HOSTS = {'www.cbr.ru', 'kartline.ru', 'rosstat.gov.ru'}
+SOURCE_HOSTS = {'www.cbr.ru', 'cbr.ru', 'kartline.ru', 'rosstat.gov.ru', 'www.petrolplus.ru', 'petrolplus.ru', 'cardex.ru', 'masters.ru'}
 
 
 class PilotDenied(ValueError): pass

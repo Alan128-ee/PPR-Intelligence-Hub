@@ -22,7 +22,8 @@ export function useEndpoint<T>(path: string | null) {
 }
 
 export function Shell({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
-  return <main id="main" tabIndex={-1}><span className="badge">DEMO · Учебные данные</span><h1>{title}</h1>{hint && <p className="hint">{hint}</p>}{children}</main>;
+  const status = useEndpoint<{mode: string}>('status');
+  return <main id="main" tabIndex={-1}><span className="badge">{!status.data ? 'Определение набора данных…' : status.data.mode === 'LIVE' ? 'LIVE · Сохранённые проверенные публикации' : 'DEMO · Учебные данные'}</span><h1>{title}</h1>{hint && <p className="hint">{hint}</p>}{children}</main>;
 }
 
 export function Result<T>({ state, children }: { state: { data?: T; error?: string; retry: () => void }; children: (data: T) => ReactNode }) {
@@ -31,7 +32,7 @@ export function Result<T>({ state, children }: { state: { data?: T; error?: stri
 }
 
 export function EventList({ events, empty = 'За выбранный период событий нет.' }: { events: EventRecord[]; empty?: string }) {
-  return events.length ? events.map(item => <article key={item.id}><div className="meta"><time dateTime={item.publication_date}>{item.publication_date}</time> · {topicName(item.topic)} · {item.score}/100</div>
+  return events.length ? events.map(item => <article key={item.id}><div className="meta"><time dateTime={item.publication_date}>{item.publication_date}</time> · {topicName(item.topic)} · {item.score}/100 · {item.mode}</div>
     <h3><Link href={`/news/${item.id}`}>{item.title}</Link></h3><p>{item.summary}</p></article>) : <p className="hint">{empty}</p>;
 }
 
