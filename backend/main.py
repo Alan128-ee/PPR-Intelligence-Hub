@@ -73,7 +73,7 @@ def status(database=Depends(session)):
     from backend.manual_live import enabled
     from backend.models_live import LiveBudget
     budget=database.get(LiveBudget,1)
-    return {'mode': dataset(database), 'remaining_usd':max(0,50000-(budget.charged_micro if budget else 0))/1000000, 'paid_enabled': enabled(database), 'topics': TOPICS, 'today': today().isoformat(),
+    return {'mode': dataset(database), 'run_budget_usd':0.50,'max_publications_per_run':30, 'paid_enabled': enabled(database), 'topics': TOPICS, 'today': today().isoformat(),
             'last_refresh': refresh.value if refresh else None}
 
 

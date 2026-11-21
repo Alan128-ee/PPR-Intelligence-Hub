@@ -10,14 +10,14 @@ from backend.config import TOPICS,today,REDIS_URL
 from backend.models import Setting
 from backend.models_jobs import Job
 from backend.models_live import LiveCall,LiveBudget
-from backend.live_pilot import PilotClient,PilotDenied,lock_budget,LIMIT_MICRO
+from backend.live_pilot import PilotClient,PilotDenied,lock_budget,MANUAL_RUN_LIMIT_MICRO
 from backend.live_batch import chat_payload
 from backend.shared import fail
 
 
 def enabled(d):
     flag=d.get(Setting,'manual_paid_enabled');b=d.get(LiveBudget,1);provider=d.get(Setting,'provider:deepseek')
-    return bool(flag and flag.value.get('enabled') and b and b.charged_micro<LIMIT_MICRO and provider and provider.value.get('encrypted_secret'))
+    return bool(flag and flag.value.get('enabled') and b and provider and provider.value.get('encrypted_secret'))
 
 
 def enqueue_manual(start,end):
@@ -85,22 +85,28 @@ def execute(identifier,client=None):
         if not enabled(d) or d.scalar(select(LiveCall.id).where(LiveCall.status!='ready').limit(1)):
             job.status=job.stage='failed';job.errors=['Платный запуск заблокирован.'];return
         job.status='running';job.stage='collecting';job.lease_until=time()+600;budget.sealed=False
-        start,end=job.payload['date_from'],job.payload['date_to'];started=True
+        start,end=job.payload['date_from'],job.payload['date_to'];run_limit=budget.charged_micro+MANUAL_RUN_LIMIT_MICRO
+        job.checkpoint={'budget_start_micro':budget.charged_micro,'budget_limit_micro':run_limit};started=True
     try:
-        client=client or PilotClient(authorized=True)
-        queries={'company':'site:petrolplus.ru новости ППР','fuel':'site:rosstat.gov.ru топливо бензин дизель',
-                 'competitors':'топливные карты (site:kartline.ru OR site:cardex.ru OR site:masters.ru)',
-                 'law':'site:cbr.ru платежи законодательство'}
-        candidates={}
-        for topic,query in queries.items():
+        client=client or PilotClient(authorized=True,budget_limit_micro=run_limit,kind_prefix='manual')
+        queries={'company':['site:petrolplus.ru новости ППР','site:petrolplus.ru изменения сервисов'],
+                 'fuel':['site:rosstat.gov.ru топливо бензин дизель','site:rosstat.gov.ru цены нефтепродуктов'],
+                 'competitors':['топливные карты site:kartline.ru','топливные карты site:cardex.ru OR site:masters.ru'],
+                 'law':['site:cbr.ru платежи законодательство','site:cbr.ru нормативные акты платежи']}
+        candidates={topic:[] for topic in queries}
+        for topic,topic_queries in queries.items():
+            for query in topic_queries:
+                if cancelled():break
+                result=client.request('/v1/tools/search',{'query':query+' after:'+str(date.fromisoformat(start)-timedelta(days=1))+' before:'+str(date.fromisoformat(end)+timedelta(days=1)),
+                    'count':5,'need_content':False})
+                candidates[topic].extend(result.get('results',[])[:5]);progress('collecting')
+            if candidates[topic]:counts['topics']+=1
+            counts['searches']=counts.get('searches',0)+len(topic_queries)
             if cancelled():break
-            result=client.request('/v1/tools/search',{'query':query+' after:'+str(date.fromisoformat(start)-timedelta(days=1))+' before:'+str(date.fromisoformat(end)+timedelta(days=1)),
-                'count':3,'need_content':False})
-            candidates[topic]=result.get('results',[])[:3];counts['topics']+=1;progress('collecting')
         seen=set()
-        for offset in range(3):
+        for offset in range(max((len(items) for items in candidates.values()),default=0)):
             for topic,items in candidates.items():
-                if cancelled() or counts['saved']>=5:break
+                if cancelled() or counts['saved']>=30:break
                 if offset>=len(items):continue
                 entry=items[offset]
                 try:url=normalized_url(entry.get('url',''))
@@ -148,13 +154,13 @@ def execute(identifier,client=None):
                     d.merge(Setting(key='live_pilot_news',value={'items':values,'coverage':'Ручной ограниченный сбор; отсутствие данных не означает отсутствие событий.'}))
                 with db.Sessions.begin() as d:dataset(d)
                 counts['saved']+=1;progress('persisting')
-        errors.append('Сбор ограничен бюджетом и максимум пятью новыми публикациями; полное покрытие не гарантируется.')
+        errors.append('Сбор ограничен бюджетом $0.50 и максимум 30 новыми публикациями; полное покрытие не гарантируется.')
     except Exception as error:
         errors.append(str(error) if isinstance(error,PilotDenied) else 'Сбор остановлен; проверенные результаты сохранены. Подробности скрыты.')
     finally:
         if started:
             with db.Sessions.begin() as d:
-                lock_budget(d).sealed=True;j=d.get(Job,identifier)
+                budget=lock_budget(d);budget.sealed=True;j=d.get(Job,identifier)
                 j.status=j.stage='cancelled' if j.cancellation_requested else 'partial';j.counts=counts;j.errors=errors
-                j.result={'mode':'LIVE','topics_checked':counts['topics']};j.payload={};j.updated=time();j.lease_until=None
+                j.result={'mode':'LIVE','topics_checked':counts['topics'],'budget_usd':0.50,'spent_usd':max(0,budget.charged_micro-j.checkpoint.get('budget_start_micro',0))/1000000};j.payload={};j.updated=time();j.lease_until=None
                 d.merge(Setting(key='last_live_refresh',value={'at':datetime.now(timezone.utc).isoformat(),'status':j.status,'mode':'LIVE','date_from':start,'date_to':end,'counts':dict(counts)}))

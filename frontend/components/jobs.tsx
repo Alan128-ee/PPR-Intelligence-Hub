@@ -45,6 +45,7 @@ export function JobPanel({ id, onDone, admin = false, csrf }: { id: string; onDo
     {job ? <><strong>{labels[job.stage] ?? labels[job.status] ?? job.status}</strong>
       {job.progress !== null && <progress max={100} value={job.progress} aria-label="Прогресс задачи" />}
       {Object.keys(job.counts).length > 0 && <p>Проверено: {job.counts.checked ?? 0}; сохранено: {job.counts.saved ?? 0}</p>}
+      {job.paid && job.result?.budget_usd !== undefined && <p>Расход запуска: ${job.result.spent_usd?.toFixed(6) ?? '0.000000'} из $0.50</p>}
       {job.errors.map((message, index) => <p key={index}>{message}</p>)}
       {!terminal.has(job.status) && <button disabled={cancel.busy || Boolean(cancel.result)} onClick={cancel.run}>Отменить</button>}
       {cancel.error && <p role="alert">{cancel.error}</p>}

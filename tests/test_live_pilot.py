@@ -283,3 +283,16 @@ def test_backup_contains_prior_and_current_live_exports(live_ready):
         assert b'fixture-pilot-key' not in z.read('database.json') and b'encrypted_secret' not in z.read('database.json')
     read_backup(identifier)
     with db.Sessions() as d:assert report(d)==before
+
+
+def test_manual_run_budget_blocks_request_before_provider(live_ready):
+    called=[]
+    with db.Sessions.begin() as d:
+        budget=d.get(LiveBudget,1);budget.charged_micro=50_000;budget.sealed=False
+    client=PilotClient(authorized=True,transport=httpx.MockTransport(lambda request: called.append(request) or httpx.Response(200,json={})),
+        budget_limit_micro=50_749,kind_prefix='manual')
+    with pytest.raises(PilotDenied,match=r"\$0\.50"):
+        client.request('/v1/tools/search',{'query':'fixture query','count':1,'need_content':False})
+    assert not called
+    with db.Sessions() as d:
+        assert d.get(LiveBudget,1).charged_micro==50_000

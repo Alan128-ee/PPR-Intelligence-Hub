@@ -344,8 +344,8 @@ def manual_access(value: ManualAccess,database=Depends(db.session)):
     from backend.models_live import LiveBudget
     if value.enabled:
         budget=database.get(LiveBudget,1);provider=database.get(Setting,'provider:deepseek')
-        if not provider or not provider.value.get('encrypted_secret') or not budget or budget.charged_micro>=50000:
-            fail(409,'PAID_DISABLED','Нужен подключённый ключ и остаток общего лимита $0.05.')
+        if not provider or not provider.value.get('encrypted_secret') or not budget:
+            fail(409,'PAID_DISABLED','Для ручного сбора нужен подключённый ключ.')
     database.merge(Setting(key='manual_paid_enabled',value={'enabled':value.enabled}))
     audit(database,'manual_paid_access_changed');database.commit()
     return {'enabled':value.enabled,'schedule_enabled':False}

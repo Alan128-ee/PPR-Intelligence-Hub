@@ -16,6 +16,7 @@ from backend.models import Setting
 from backend.models_live import LiveBudget, LiveCall
 
 LIMIT_MICRO = 50_000
+MANUAL_RUN_LIMIT_MICRO = 500_000
 PRICING_DATE = '2026-11-20'
 MODELS = {'deepseek-flash': (0.3, 1.2), 'deepseek-v4-pro': (1.32, 3.96)}
 SOURCE_HOSTS = {'www.cbr.ru', 'cbr.ru', 'kartline.ru', 'rosstat.gov.ru', 'www.petrolplus.ru', 'petrolplus.ru', 'cardex.ru', 'masters.ru'}
@@ -94,9 +95,11 @@ def validate_target(path,payload):
 
 
 class PilotClient:
-    def __init__(self, authorized=False, transport=None):
+    def __init__(self, authorized=False, transport=None, budget_limit_micro=None, kind_prefix=''):
         if not authorized: raise PilotDenied('Только явный операторский запуск этапа 09.')
         self.transport=transport
+        self.budget_limit_micro=budget_limit_micro
+        self.kind_prefix=kind_prefix
     def request(self,path,payload,*,acceptance_slot=None):
         validate_target(path,payload)
         reserve=reservation(path,payload)
@@ -122,9 +125,12 @@ class PilotClient:
             if budget.sealed: raise PilotDenied('Пилот закрыт; новые расходы запрещены.')
             if database.scalar(select(LiveCall.id).where(LiveCall.status=='reserved').limit(1)):
                 raise PilotDenied('Одна платная задача уже активна или её исход неизвестен.')
-            if budget.charged_micro+reserve > LIMIT_MICRO: raise PilotDenied('Жёсткий лимит $0.05.')
+            limit=self.budget_limit_micro if self.budget_limit_micro is not None else LIMIT_MICRO
+            if budget.charged_micro+reserve > limit:
+                raise PilotDenied('Жёсткий лимит $0.50 на один запуск.' if self.budget_limit_micro is not None else 'Жёсткий лимит $0.05.')
             budget.charged_micro+=reserve
-            database.add(LiveCall(id=identifier,kind=payload.get('model',path.rsplit('/',1)[-1]),status='reserved',
+            kind=payload.get('model',path.rsplit('/',1)[-1])
+            database.add(LiveCall(id=identifier,kind=(self.kind_prefix+':'+kind)[:32],status='reserved',
                 reserved_micro=reserve,charged_micro=reserve,created=time(),result={},usage={}))
         started=monotonic()
         try:

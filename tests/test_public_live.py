@@ -76,5 +76,5 @@ def test_paid_worker_mock_budget_and_publication(client,monkeypatch):
         assert d.get(LiveBudget,1).charged_micro==0
         assert d.get(Job,'fixture-paid').counts['saved']==1
     assert client.get('/api/news').json()['items'][0]['mode']=='LIVE'
-    assert fake.calls.count('/v1/tools/search')==4
+    assert fake.calls.count('/v1/tools/search')==8
     assert publication_day('дата отсутствует') is None
