@@ -71,9 +71,10 @@ def ready(database=Depends(session)):
 def status(database=Depends(session)):
     refresh = database.get(Setting, 'last_live_refresh' if dataset(database)=='LIVE' else 'last_refresh')
     from backend.manual_live import enabled
+    from backend.live_pilot import MANUAL_RUN_LIMIT_MICRO
     from backend.models_live import LiveBudget
     budget=database.get(LiveBudget,1)
-    return {'mode': dataset(database), 'run_budget_usd':0.50,'max_publications_per_run':30, 'paid_enabled': enabled(database), 'topics': TOPICS, 'today': today().isoformat(),
+    return {'mode': dataset(database), 'run_budget_usd':MANUAL_RUN_LIMIT_MICRO/1000000,'max_publications_per_run':30, 'paid_enabled': enabled(database), 'topics': TOPICS, 'today': today().isoformat(),
             'last_refresh': refresh.value if refresh else None}
 
 

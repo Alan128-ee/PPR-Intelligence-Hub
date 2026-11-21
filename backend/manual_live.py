@@ -71,7 +71,7 @@ def execute(identifier,client=None):
     from backend.public_data import dataset
     from backend.ai import validate
     from backend.collectors import normalized_url
-    counts={'checked':0,'saved':0,'topics':0};errors=[];started=False
+    counts={'checked':0,'saved':0,'topics':0,'searches':0};errors=[];started=False
     def cancelled():
         with db.Sessions() as d:
             flag=d.get(Setting,'manual_paid_enabled')
@@ -99,9 +99,9 @@ def execute(identifier,client=None):
                 if cancelled():break
                 result=client.request('/v1/tools/search',{'query':query+' after:'+str(date.fromisoformat(start)-timedelta(days=1))+' before:'+str(date.fromisoformat(end)+timedelta(days=1)),
                     'count':5,'need_content':False})
+                counts['searches']+=1
                 candidates[topic].extend(result.get('results',[])[:5]);progress('collecting')
             if candidates[topic]:counts['topics']+=1
-            counts['searches']=counts.get('searches',0)+len(topic_queries)
             if cancelled():break
         seen=set()
         for offset in range(max((len(items) for items in candidates.values()),default=0)):

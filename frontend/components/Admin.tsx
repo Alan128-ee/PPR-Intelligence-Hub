@@ -102,12 +102,12 @@ function Panel({ tab, csrf }: { tab: Tab; csrf: string }) {
           <button className="secondary" disabled={busy} onClick={() => void mutate('ai/test', json({}, 'POST', headers), false)}>Проверить подключение</button></>;
       }
       if (tab === 'live') {
-        const result = value as { upper_cost_usd: number; budget_usd: number; sealed: boolean;
+        const result = value as { upper_cost_usd: number; budget_usd: number; manual_run_budget_usd: number; sealed: boolean;
           calls: { id: string; kind: string; status: string; upper_cost_usd: number }[];
           news: { id: string; title: string; summary: string; publication_date: string; score: number; status: string; evidence: { url: string; name: string }[] }[];
           exports: { period: string; html: string; pptx: string }[]; acceptance?: { trials: number; stable_selection: boolean; minimum_published_recall: number; scope: string; score_calibration: string } | null };
         return <><p>LIVE отделён от DEMO. Автообновление выключено. Пользователи с общим паролем сайта могут подтвердить ручной платный сбор на главной; общий лимит сохраняется.</p>
-          <p>Верхняя тарифная оценка: ${result.upper_cost_usd.toFixed(6)} из ${result.budget_usd.toFixed(2)}. {result.sealed ? 'Предыдущие операции завершены; следующий сбор требует ручного подтверждения.' : 'Выполняется подтверждённый ручной сбор.'}</p>
+          <p>Лимит ручного запуска: ${result.manual_run_budget_usd.toFixed(2)}. Накопленный расход: ${result.upper_cost_usd.toFixed(6)}. {result.sealed ? 'Предыдущие операции завершены; следующий сбор требует ручного подтверждения.' : 'Выполняется подтверждённый ручной сбор.'}</p>
           <p>Запросов в журнале: {result.calls.length}. Это ограниченная выборка, полнота не подтверждена.</p>
           {result.acceptance && <p>Контрольных прогонов: {result.acceptance.trials}. Отбор {result.acceptance.stable_selection ? 'совпадает' : 'различается'}. Полнота опубликованных событий в эталоне: {Math.round(result.acceptance.minimum_published_recall * 100)}%. {result.acceptance.scope} {result.acceptance.score_calibration}</p>}
           {result.exports.map(item => <p key={item.period}>{item.period}: <a href={`/api/admin/live/files/${item.html}/html`}>HTML</a> · <a href={`/api/admin/live/files/${item.pptx}/pptx`}>PPTX</a></p>)}

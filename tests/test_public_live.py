@@ -78,3 +78,37 @@ def test_paid_worker_mock_budget_and_publication(client,monkeypatch):
     assert client.get('/api/news').json()['items'][0]['mode']=='LIVE'
     assert fake.calls.count('/v1/tools/search')==8
     assert publication_day('дата отсутствует') is None
+
+
+@pytest.mark.parametrize('stop_after,expected',[(None,30),(11,1),(1,0)])
+def test_manual_limits_api_and_partial_results(client,monkeypatch,stop_after,expected):
+    from backend.manual_live import execute
+    from backend.models_jobs import Job
+    from backend.live_pilot import PilotDenied
+    from time import time
+    with db.Sessions.begin() as d:
+        d.add(Setting(key='manual_paid_enabled',value={'enabled':True}))
+        d.add(Setting(key='provider:deepseek',value={'encrypted_secret':'fixture'}))
+        d.add(Job(id='limits',dataset='DEMO',kind='manual_refresh',idempotency_key='limits',paid=True,status='queued',stage='queued',created=time(),updated=time(),payload={'date_from':'2026-11-01','date_to':'2026-11-19'},counts={},result={},errors=[],checkpoint={}))
+    class Fake:
+        calls=0
+        searches=0
+        def request(self,path,payload):
+            self.calls+=1
+            if stop_after and self.calls>stop_after:raise PilotDenied('Жёсткий лимит $0.50 на один запуск.')
+            if path.endswith('search'):
+                self.searches+=1
+                return {'results':[{'url':f'https://www.cbr.ru/fixture/{self.searches}/{i}'} for i in range(5)]}
+            if path.endswith('fetch'):
+                self.text='Факт '+payload['url']
+                return {'content':'2026-11-18 '+self.text}
+            return {'choices':[{'finish_reason':'stop','message':{'content':json.dumps({'topic':'law','summary':self.text,'evidence_ids':['source'],'scores':[5]*5})}}]}
+    fake=Fake();execute('limits',client=fake)
+    with db.Sessions() as d:
+        job=d.get(Job,'limits');assert job.counts['saved']==expected
+        assert job.counts['searches']==fake.searches
+        assert job.result['budget_usd']==0.5
+        assert d.get(LiveBudget,1).sealed
+    status=client.get('/api/status').json()
+    assert status['run_budget_usd']==0.5 and status['max_publications_per_run']==30
+    if expected:assert client.get('/api/news').json()['total']==expected
