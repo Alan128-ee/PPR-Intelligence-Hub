@@ -80,7 +80,8 @@ def test_paid_worker_mock_budget_and_publication(client,monkeypatch):
     assert publication_day('дата отсутствует') is None
     with db.Sessions() as d:
         job=d.get(Job,'fixture-paid')
-        assert job.result['stop_reason']=='sources_exhausted'
+        assert job.result['stop_reason']=='search_stagnation'
+        assert fake.calls.count('/v1/tools/search')==27
         assert job.counts['found']==1 and job.counts['duplicates']>0
 
 

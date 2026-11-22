@@ -23,7 +23,9 @@ SOURCE_HOSTS = {'www.cbr.ru', 'cbr.ru', 'kartline.ru', 'rosstat.gov.ru', 'www.pe
 
 
 class PilotDenied(ValueError): pass
-class UncertainCall(PilotDenied): pass
+class UncertainCall(PilotDenied):
+    def __init__(self,message,*,cached=False):
+        super().__init__(message);self.cached=cached
 class SafeRetry(PilotDenied): pass
 
 
@@ -137,7 +139,7 @@ class PilotClient:
             previous=database.get(LiveCall,identifier)
             if previous:
                 if previous.status=='ready': return previous.result
-                if previous.status!='failed':raise UncertainCall('PAID_UNCERTAIN: запрос с неизвестным исходом не повторяется; резерв сохранён.')
+                if previous.status!='failed':raise UncertainCall('PAID_UNCERTAIN: запрос с неизвестным исходом не повторяется; резерв сохранён.',cached=True)
                 prior=database.get(Setting,'live_diagnostic:'+identifier)
                 if prior and prior.value.get('attempt',0)>=3:raise PilotDenied('PROVIDER_CONNECT_FAILED: лимит безопасных повторов исчерпан.')
             if budget.sealed and self.budget_limit_micro is None: raise PilotDenied('Пилот закрыт; операторские расходы запрещены. Для обычного LIVE нужен подтверждённый ручной запуск.')

@@ -51,6 +51,7 @@ export function JobPanel({ id, onDone, admin = false, csrf }: { id: string; onDo
       {job.paid && job.result?.budget_usd !== undefined && <p>Расход запуска: ${job.result.spent_usd?.toFixed(6) ?? '0.000000'} из $0.50</p>}
       {job.result?.stop_message && <p>{job.result.stop_message}</p>}
       {job.paid && (job.recovery?.can_resume || job.recovery?.can_restart) && <><label><input type="checkbox" checked={confirmResume} onChange={event => setConfirmResume(event.target.checked)}/>{job.recovery?.can_restart ? 'Подтверждаю новый ручной запуск с отдельным бюджетом до $0.50. Прежний резерв сохраняется.' : 'Подтверждаю продолжение в остатке исходного бюджета $0.50.'}</label><button disabled={!confirmResume || resume.busy} onClick={resume.run}>{job.recovery?.can_restart ? 'Начать новый ручной запуск' : 'Продолжить сбор'}</button>{job.recovery?.reason && <p>{job.recovery.reason}</p>}{resume.error && <p role="alert">{resume.error}</p>}</>}
+      {job.result?.warnings?.map((warning,index) => <p key={`warning-${index}`}>{warning}</p>)}
       {job.errors.map((message, index) => <p key={index}>{message}</p>)}
       {!terminal.has(job.status) && <button disabled={cancel.busy || Boolean(cancel.result)} onClick={cancel.run}>Отменить</button>}
       {cancel.error && <p role="alert">{cancel.error}</p>}
