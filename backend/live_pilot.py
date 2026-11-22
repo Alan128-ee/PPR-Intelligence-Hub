@@ -200,7 +200,7 @@ def report(database):
     return {'mode':'LIVE_PILOT','budget_usd':0.05,'upper_cost_usd':b.charged_micro/1_000_000,
         'manual_run_budget_usd':MANUAL_RUN_LIMIT_MICRO/1000000,'sealed':b.sealed,'auto_refresh':False,'pricing_date':PRICING_DATE,
         'calls':[{'id':c.id,'kind':c.kind,'status':c.status,'upper_cost_usd':c.charged_micro/1_000_000,
-                  'usage':c.usage,'elapsed_ms':c.elapsed_ms,'diagnostic':(database.get(Setting,'live_diagnostic:'+c.id).value if database.get(Setting,'live_diagnostic:'+c.id) else None)} for c in calls]}
+                  'usage':c.usage,'elapsed_ms':c.elapsed_ms,'diagnostic':(database.get(Setting,'live_diagnostic:'+c.id).value if database.get(Setting,'live_diagnostic:'+c.id) else {'endpoint':'unknown','http_status':None,'exception_type':'NotRecorded','category':'legacy_unknown','attempt':1,'retry_safe':False} if c.status=='uncertain' else None)} for c in calls]}
 
 
 def main():

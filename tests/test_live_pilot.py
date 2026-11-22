@@ -329,3 +329,12 @@ def test_http_failure_keeps_reserve_and_not_repaid(live_ready):
         diagnostic=d.scalar(select(Setting).where(Setting.key.startswith('live_diagnostic:'))).value
         assert diagnostic['http_status']==503 and diagnostic['retry_safe'] is False
         assert 'fixture-pilot-key' not in json.dumps(diagnostic)
+
+
+def test_legacy_unknown_diagnostic_is_explicit(live_ready):
+    with db.Sessions.begin() as d:
+        d.add(LiveCall(id='fixture-legacy',kind='manual:fetch',status='uncertain',reserved_micro=750,charged_micro=750,created=0,result={},usage={}))
+    with db.Sessions() as d:
+        call=next(c for c in report(d)['calls'] if c['id']=='fixture-legacy')
+        assert call['diagnostic']['exception_type']=='NotRecorded'
+        assert call['diagnostic']['http_status'] is None
