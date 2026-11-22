@@ -162,3 +162,68 @@ def test_manual_resume_keeps_checkpoint_budget_and_skips_completed(client):
         job=d.get(Job,'resume');assert job.checkpoint['budget_limit_micro']==limit
         assert job.counts['saved']==2
     assert fake.fetches.count('https://www.cbr.ru/a')==1
+
+
+def test_legacy_restart_is_manual_idempotent_and_keeps_unknown_reserve(client,monkeypatch):
+    from backend import manual_live,workers
+    from backend.models_jobs import Job
+    from backend.models_live import LiveCall
+    from time import time
+    monkeypatch.setattr(manual_live,'REDIS_URL','redis://fixture')
+    dispatched=[]
+    monkeypatch.setattr(workers.manual_refresh,'apply_async',lambda **kw:dispatched.append(kw))
+    with db.Sessions.begin() as d:
+        d.add(Setting(key='manual_paid_enabled',value={'enabled':True}))
+        d.add(Setting(key='provider:deepseek',value={'encrypted_secret':'fixture'}))
+        d.add(Job(id='legacy',dataset='DEMO',kind='manual_refresh',idempotency_key=f'manual:{manual_live.today()}:2026-11-18:2026-11-18',paid=True,status='partial',stage='partial',created=time()-60,updated=time(),payload={},checkpoint={'budget_start_micro':0,'budget_limit_micro':500000},counts={'saved':0},result={'stop_reason':'provider_error'},errors=[]))
+        d.add(LiveCall(id='old-unknown',kind='manual:fetch',status='uncertain',reserved_micro=750,charged_micro=750,created=0,result={},usage={}))
+        d.get(LiveBudget,1).charged_micro=750;d.get(LiveBudget,1).sealed=True
+    job=client.get('/api/jobs/legacy').json();assert job['recovery']['can_restart'] and not job['recovery']['can_resume']
+    headers={'Origin':'http://127.0.0.1:3000'}
+    assert client.post('/api/jobs/legacy/resume',json={'confirm_paid':True},headers=headers).status_code==409
+    assert client.post('/api/jobs/legacy/restart',json={}).status_code==403
+    assert client.post('/api/jobs/legacy/restart',json={},headers=headers).status_code==409
+    assert not dispatched
+    response=client.post('/api/jobs/legacy/restart',json={'confirm_paid':True},headers=headers)
+    assert response.status_code==202
+    repeated=client.post('/api/jobs/legacy/restart',json={'confirm_paid':True},headers=headers)
+    assert repeated.json()['job_id']==response.json()['job_id'] and len(dispatched)==1
+    with db.Sessions() as d:
+        assert d.get(LiveCall,'old-unknown').status=='uncertain'
+        assert d.get(LiveBudget,1).charged_micro==750
+        assert d.get(Job,response.json()['job_id']).payload=={'date_from':'2026-11-18','date_to':'2026-11-18'}
+
+
+def test_atomic_saved_checkpoint_survives_projection_failure(client,monkeypatch):
+    from backend import manual_live,public_data
+    from backend.models_jobs import Job
+    from time import time
+    with db.Sessions.begin() as d:
+        d.add(Setting(key='manual_paid_enabled',value={'enabled':True}))
+        d.add(Setting(key='provider:deepseek',value={'encrypted_secret':'fixture'}))
+        d.add(Job(id='atomic',dataset='DEMO',kind='manual_refresh',idempotency_key='atomic',paid=True,status='queued',stage='queued',created=time(),updated=time(),payload={'date_from':'2026-11-18','date_to':'2026-11-18'},checkpoint={},counts={},result={},errors=[]))
+    class Fake:
+        fetches=0
+        def request(self,path,payload):
+            if path.endswith('search'):return {'results':[{'url':'https://www.cbr.ru/atomic'}]}
+            if path.endswith('fetch'):self.fetches+=1;return {'content':'2026-11-18 Fixture fact.'}
+            return {'choices':[{'finish_reason':'stop','message':{'content':json.dumps({'topic':'law','summary':'Fixture fact.','evidence_ids':['source'],'scores':[5]*5})}}]}
+    fake=Fake();original=public_data.dataset
+    def crash(_):raise RuntimeError('projection interrupted after saved transaction')
+    monkeypatch.setattr(public_data,'dataset',crash)
+    manual_live.execute('atomic',client=fake)
+    with db.Sessions.begin() as d:
+        job=d.get(Job,'atomic')
+        assert job.counts['saved']==1 and 'https://www.cbr.ru/atomic' in job.checkpoint['completed']
+        limit=job.checkpoint['budget_limit_micro'];job.status='queued'
+    monkeypatch.setattr(public_data,'dataset',original);manual_live.execute('atomic',client=fake)
+    with db.Sessions() as d:
+        job=d.get(Job,'atomic');assert job.counts['saved']==1 and job.checkpoint['budget_limit_micro']==limit
+    assert fake.fetches==1
+
+
+def test_dates_ignore_footer_modified_and_support_typed_jsonld():
+    from backend.manual_live import publication_day
+    assert publication_day('<nav>2026-11-19</nav><article>Дата публикации: 18 ноября 2026 года. Факт.</article><footer>2026-11-20</footer>')==date(2026,11,18)
+    assert publication_day('<script type="application/ld+json">{"@type":["Article","NewsArticle"],"datePublished":"2026-11-18","dateModified":"2026-11-20"}</script>')==date(2026,11,18)
+    assert publication_day('Текст без даты публикации.<footer>2026-11-18</footer>') is None

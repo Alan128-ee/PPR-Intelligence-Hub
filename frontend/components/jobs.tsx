@@ -21,9 +21,10 @@ export function JobPanel({ id, onDone, admin = false, csrf }: { id: string; onDo
   const [job, setJob] = useState<Job>();
   const [error, setError] = useState('');
   const [attempt, retry] = useState(0);
+  const [replacementId, setReplacementId] = useState<string>();
   const [confirmResume, setConfirmResume] = useState(false);
   const callback = useRef(onDone);
-  const endpoint = `${admin ? 'admin/' : ''}jobs/${id}`;
+  const endpoint = `${admin ? 'admin/' : ''}jobs/${replacementId ?? id}`;
   useEffect(() => { callback.current = onDone; }, [onDone]);
   useEffect(() => {
     const controller = new AbortController();
@@ -41,15 +42,15 @@ export function JobPanel({ id, onDone, admin = false, csrf }: { id: string; onDo
     return () => { controller.abort(); clearTimeout(timer); };
   }, [endpoint, attempt]);
   const cancel = useAction(() => api<Job>(`${endpoint}/cancel`, { method: 'POST', headers: csrf ? { 'X-CSRF-Token': csrf } : {} }));
-  const resume = useAction(async () => { const result = await api(`${endpoint}/resume`, json({ confirm_paid: confirmResume })); setConfirmResume(false); retry(value => value + 1); return result; });
-  return <article aria-live="polite"><p className="meta">Задача {id}</p>
+  const resume = useAction(async () => { const result = await api<{ job_id: string }>(`${endpoint}/${job?.recovery?.can_restart ? 'restart' : 'resume'}`, json({ confirm_paid: confirmResume })); setReplacementId(result.job_id); setConfirmResume(false); retry(value => value + 1); return result; });
+  return <article aria-live="polite"><p className="meta">Задача {replacementId ?? id}</p>
     {error && <p role="alert">{error} <button onClick={() => { setError(''); retry(count => count + 1); }}>Повторить проверку</button></p>}
     {job ? <><strong>{labels[job.stage] ?? labels[job.status] ?? job.status}</strong>
       {job.progress !== null && <progress max={100} value={job.progress} aria-label="Прогресс задачи" />}
       {Object.keys(job.counts).length > 0 && <p>Найдено: {job.counts.found ?? 0}; проверено: {job.counts.checked ?? 0}; отклонено: {job.counts.rejected ?? 0}; дублей: {job.counts.duplicates ?? 0}; неопределённых вызовов: {job.counts.uncertain ?? 0}; сохранено: {job.counts.saved ?? 0}; поисковых запросов: {job.counts.searches ?? 0}</p>}
       {job.paid && job.result?.budget_usd !== undefined && <p>Расход запуска: ${job.result.spent_usd?.toFixed(6) ?? '0.000000'} из $0.50</p>}
       {job.result?.stop_message && <p>{job.result.stop_message}</p>}
-      {job.paid && job.result?.stop_reason === 'provider_error' && <><label><input type="checkbox" checked={confirmResume} onChange={event => setConfirmResume(event.target.checked)}/>Подтверждаю продолжение в остатке исходного бюджета $0.50.</label><button disabled={!confirmResume || resume.busy} onClick={resume.run}>Продолжить сбор</button>{resume.error && <p role="alert">{resume.error}</p>}</>}
+      {job.paid && (job.recovery?.can_resume || job.recovery?.can_restart) && <><label><input type="checkbox" checked={confirmResume} onChange={event => setConfirmResume(event.target.checked)}/>{job.recovery?.can_restart ? 'Подтверждаю новый ручной запуск с отдельным бюджетом до $0.50. Прежний резерв сохраняется.' : 'Подтверждаю продолжение в остатке исходного бюджета $0.50.'}</label><button disabled={!confirmResume || resume.busy} onClick={resume.run}>{job.recovery?.can_restart ? 'Начать новый ручной запуск' : 'Продолжить сбор'}</button>{job.recovery?.reason && <p>{job.recovery.reason}</p>}{resume.error && <p role="alert">{resume.error}</p>}</>}
       {job.errors.map((message, index) => <p key={index}>{message}</p>)}
       {!terminal.has(job.status) && <button disabled={cancel.busy || Boolean(cancel.result)} onClick={cancel.run}>Отменить</button>}
       {cancel.error && <p role="alert">{cancel.error}</p>}

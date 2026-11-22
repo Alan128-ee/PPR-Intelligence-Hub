@@ -20,7 +20,11 @@ class JobStopped(Exception):
 
 
 def job_record(job):
-    return {key: getattr(job, key) for key in ('id', 'kind', 'status', 'stage', 'counts', 'progress', 'result', 'errors', 'paid', 'cancellation_requested')}
+    value={key: getattr(job, key) for key in ('id', 'kind', 'status', 'stage', 'counts', 'progress', 'result', 'errors', 'paid', 'cancellation_requested')}
+    if job.paid and job.kind=='manual_refresh':
+        from backend.manual_live import recovery_state
+        value['recovery']=recovery_state(job)
+    return value
 
 
 def enqueue(kind, key, payload):

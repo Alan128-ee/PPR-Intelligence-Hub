@@ -168,3 +168,12 @@ def resume_paid(job_id: str,value: ResumePaid,request: Request):
     check_origin(request)
     if not value.confirm_paid:fail(409,'PAID_CONFIRMATION','Подтвердите платное продолжение в прежнем бюджете.')
     return {'job_id':resume_manual(job_id),'paid':True,'mode':'LIVE'}
+
+
+@router.post('/jobs/{job_id}/restart',status_code=202)
+def restart_paid(job_id: str,value: ResumePaid,request: Request):
+    from backend.admin_auth import check_origin
+    from backend.manual_live import restart_manual
+    check_origin(request)
+    if not value.confirm_paid:fail(409,'PAID_CONFIRMATION','Подтвердите новый ручной запуск с бюджетом до $0.50.')
+    return {'job_id':restart_manual(job_id),'paid':True,'mode':'LIVE'}
