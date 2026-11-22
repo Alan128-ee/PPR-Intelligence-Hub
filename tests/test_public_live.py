@@ -76,11 +76,15 @@ def test_paid_worker_mock_budget_and_publication(client,monkeypatch):
         assert d.get(LiveBudget,1).charged_micro==0
         assert d.get(Job,'fixture-paid').counts['saved']==1
     assert client.get('/api/news').json()['items'][0]['mode']=='LIVE'
-    assert fake.calls.count('/v1/tools/search')==8
+    assert fake.calls.count('/v1/tools/search')>8
     assert publication_day('дата отсутствует') is None
+    with db.Sessions() as d:
+        job=d.get(Job,'fixture-paid')
+        assert job.result['stop_reason']=='sources_exhausted'
+        assert job.counts['found']==1 and job.counts['duplicates']>0
 
 
-@pytest.mark.parametrize('stop_after,expected',[(None,30),(11,1),(1,0)])
+@pytest.mark.parametrize('stop_after,expected',[(None,30),(11,5),(1,0)])
 def test_manual_limits_api_and_partial_results(client,monkeypatch,stop_after,expected):
     from backend.manual_live import execute
     from backend.models_jobs import Job
@@ -98,6 +102,8 @@ def test_manual_limits_api_and_partial_results(client,monkeypatch,stop_after,exp
             if stop_after and self.calls>stop_after:raise PilotDenied('Жёсткий лимит $0.50 на один запуск.')
             if path.endswith('search'):
                 self.searches+=1
+                if stop_after is None and self.searches<=8:
+                    return {'results':[{'url':'https://www.cbr.ru/fixture/repeat'}]*5}
                 return {'results':[{'url':f'https://www.cbr.ru/fixture/{self.searches}/{i}'} for i in range(5)]}
             if path.endswith('fetch'):
                 self.text='Факт '+payload['url']
@@ -107,7 +113,9 @@ def test_manual_limits_api_and_partial_results(client,monkeypatch,stop_after,exp
     with db.Sessions() as d:
         job=d.get(Job,'limits');assert job.counts['saved']==expected
         assert job.counts['searches']==fake.searches
+        if stop_after is None:assert fake.searches>8 and job.counts['duplicates']>0
         assert job.result['budget_usd']==0.5
+        assert job.result['stop_reason']==('target_reached' if stop_after is None else 'budget_exhausted')
         assert d.get(LiveBudget,1).sealed
     status=client.get('/api/status').json()
     assert status['run_budget_usd']==0.5 and status['max_publications_per_run']==30

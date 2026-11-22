@@ -1,7 +1,7 @@
 export type EventRecord = { id: string; mode: 'DEMO' | 'LIVE'; topic: string; publication_date: string; title: string; summary: string; score: number; version: number; status: string; important: boolean; products: string[]; evidence: { id: string; name: string; url: string; date: string; claim: string }[]; analysis: Record<string, unknown>; calendar?: { date: string; date_type: string; law_status: string }; comparison?: { confirmed: string; operator: string; tariff: string | null; coverage: string | null } };
 export type News = { items: EventRecord[]; total: number; coverage: string; counts: Record<string, number> };
 export type Status = { mode: 'DEMO' | 'LIVE'; paid_enabled: boolean; run_budget_usd?: number; max_publications_per_run?: number; topics: Record<string, string>; today: string; last_refresh: { at: string; status: string } | null };
-export type Job = { paid?: boolean; id: string; status: string; stage: string; counts: Record<string, number>; progress: number | null; result?: { digest_id?: string; budget_usd?: number; spent_usd?: number }; errors: string[] };
+export type Job = { paid?: boolean; id: string; status: string; stage: string; counts: Record<string, number>; progress: number | null; result?: { digest_id?: string; stop_reason?: string; stop_message?: string; budget_usd?: number; spent_usd?: number }; errors: string[] };
 export type Source = { id: string; name: string; section_url: string; topic: string; kind: string; status: string; enabled: boolean; last_success: string | null; access_policy: string; trust: number };
 export type Digest = { id: string; version: number; date_from: string; date_to: string; topics: string[]; formats: string[]; events?: EventRecord[]; status: string };
 
