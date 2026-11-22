@@ -183,6 +183,8 @@ def test_legacy_restart_is_manual_idempotent_and_keeps_unknown_reserve(client,mo
     assert client.post('/api/jobs/legacy/resume',json={'confirm_paid':True},headers=headers).status_code==409
     assert client.post('/api/jobs/legacy/restart',json={}).status_code==403
     assert client.post('/api/jobs/legacy/restart',json={},headers=headers).status_code==409
+    old_response=client.post('/api/news/refresh',json={'mode':'LIVE','confirm_paid':True,'date_from':'2026-11-18','date_to':'2026-11-18'},headers=headers)
+    assert old_response.json()['job_id']=='legacy'
     assert not dispatched
     response=client.post('/api/jobs/legacy/restart',json={'confirm_paid':True},headers=headers)
     assert response.status_code==202

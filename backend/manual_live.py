@@ -48,7 +48,7 @@ def enqueue_manual(start,end,replace_job_id=None):
                 fail(409,'NOT_RESTARTABLE','Эта задача не требует нового запуска вместо checkpoint.')
         old=d.scalar(select(Job).where(Job.dataset=='DEMO',Job.kind=='manual_refresh',Job.idempotency_key==key))
         if old:
-            if recovery_state(old)['can_restart']:fail(409,'RESTART_REQUIRED','Старая задача не имеет безопасного checkpoint. Откройте её и подтвердите новый ручной запуск.')
+            # Возвращаем карточку старой задачи с recovery, не ставим новую оплату в очередь.
             return old.id
         if d.scalar(select(LiveCall.id).where(LiveCall.status=='reserved').limit(1)):
             fail(409,'PAID_UNCERTAIN','Есть незавершённый вызов. Новые расходы заблокированы.')
