@@ -6,7 +6,7 @@ import json
 import math
 import socket
 import sys
-from time import monotonic, time
+from time import monotonic, time, sleep
 
 import httpx
 from sqlalchemy import select, text
@@ -23,6 +23,15 @@ SOURCE_HOSTS = {'www.cbr.ru', 'cbr.ru', 'kartline.ru', 'rosstat.gov.ru', 'www.pe
 
 
 class PilotDenied(ValueError): pass
+class UncertainCall(PilotDenied): pass
+class SafeRetry(PilotDenied): pass
+
+
+def diagnostics(error,path,status,attempt):
+    return {'endpoint':path,'http_status':status,'exception_type':type(error).__name__,
+        'category':'http_error' if status and status!=200 else 'timeout' if isinstance(error,httpx.TimeoutException) else 'invalid_response' if isinstance(error,(ValueError,KeyError,TypeError)) else 'transport_error',
+        'attempt':attempt,'retry_safe':isinstance(error,(httpx.ConnectError,httpx.ConnectTimeout,httpx.PoolTimeout))}
+
 
 
 class PinnedTransport(httpx.BaseTransport):
@@ -101,6 +110,13 @@ class PilotClient:
         self.budget_limit_micro=budget_limit_micro
         self.kind_prefix=kind_prefix
     def request(self,path,payload,*,acceptance_slot=None):
+        for attempt in range(3):
+            try:return self._request_once(path,payload,acceptance_slot=acceptance_slot)
+            except SafeRetry:
+                if attempt==2:raise PilotDenied('PROVIDER_CONNECT_FAILED: три безопасные попытки соединения исчерпаны.') from None
+                sleep(0.2*(attempt+1))
+
+    def _request_once(self,path,payload,*,acceptance_slot=None):
         validate_target(path,payload)
         reserve=reservation(path,payload)
         request_hash=hashlib.sha256(json.dumps([path,payload],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
@@ -121,8 +137,10 @@ class PilotClient:
             previous=database.get(LiveCall,identifier)
             if previous:
                 if previous.status=='ready': return previous.result
-                raise PilotDenied('Этот запрос уже отправлялся; автоматический retry запрещён.')
-            if budget.sealed: raise PilotDenied('Пилот закрыт; новые расходы запрещены.')
+                if previous.status!='failed':raise UncertainCall('PAID_UNCERTAIN: запрос с неизвестным исходом не повторяется; резерв сохранён.')
+                prior=database.get(Setting,'live_diagnostic:'+identifier)
+                if prior and prior.value.get('attempt',0)>=3:raise PilotDenied('PROVIDER_CONNECT_FAILED: лимит безопасных повторов исчерпан.')
+            if budget.sealed and self.budget_limit_micro is None: raise PilotDenied('Пилот закрыт; операторские расходы запрещены. Для обычного LIVE нужен подтверждённый ручной запуск.')
             if database.scalar(select(LiveCall.id).where(LiveCall.status=='reserved').limit(1)):
                 raise PilotDenied('Одна платная задача уже активна или её исход неизвестен.')
             limit=self.budget_limit_micro if self.budget_limit_micro is not None else LIMIT_MICRO
@@ -130,12 +148,15 @@ class PilotClient:
                 raise PilotDenied('Жёсткий лимит $0.50 на один запуск.' if self.budget_limit_micro is not None else 'Жёсткий лимит $0.05.')
             budget.charged_micro+=reserve
             kind=payload.get('model',path.rsplit('/',1)[-1])
-            database.add(LiveCall(id=identifier,kind=(self.kind_prefix+':'+kind)[:32],status='reserved',
+            prior=database.get(Setting,'live_diagnostic:'+identifier)
+            attempt=(prior.value.get('attempt',0) if prior else 0)+1
+            database.merge(LiveCall(id=identifier,kind=((self.kind_prefix+':') if self.kind_prefix else '')+kind,status='reserved',
                 reserved_micro=reserve,charged_micro=reserve,created=time(),result={},usage={}))
-        started=monotonic()
+        started=monotonic();http_status=None
         try:
             with httpx.Client(transport=self.transport or PinnedTransport(),trust_env=False,follow_redirects=False,timeout=45) as client:
                 with client.stream('POST','https://api.deepseek.com'+path,headers={'Authorization':'Bearer '+key},json=payload) as response:
+                    http_status=response.status_code
                     if response.status_code!=200: raise PilotDenied('Ответ провайдера HTTP '+str(response.status_code))
                     chunks=[]; size=0
                     for chunk in response.iter_bytes():
@@ -160,12 +181,17 @@ class PilotClient:
                 budget.charged_micro-=reserve-charge
                 call.charged_micro=charge;call.usage=usage;call.result=result;call.status='ready';call.elapsed_ms=int((monotonic()-started)*1000)
             return result
-        except Exception:
-            # При неопределённом исходе весь резерв остаётся израсходованным.
+        except Exception as error:
+            detail=diagnostics(error,path,http_status,attempt)
             with db.Sessions.begin() as database:
                 budget=lock_budget(database); call=database.get(LiveCall,identifier)
-                call.status='uncertain';budget.sealed=True
-            raise PilotDenied('LIVE-запрос не завершён. Резерв сохранён, пилот закрыт; подробности и секреты скрыты.') from None
+                if detail['retry_safe']:
+                    budget.charged_micro-=reserve;call.charged_micro=0;call.status='failed'
+                else:call.status='uncertain';budget.sealed=True
+                call.elapsed_ms=int((monotonic()-started)*1000)
+                database.merge(Setting(key='live_diagnostic:'+identifier,value=detail))
+            if detail['retry_safe']:raise SafeRetry('Соединение не установлено; запрос не отправлен.') from None
+            raise UncertainCall('PROVIDER_ERROR: '+detail['category']+'; HTTP '+str(http_status)+'; '+detail['exception_type']+'. Резерв сохранён, этот запрос не повторяется.') from None
 
 
 def report(database):
@@ -174,7 +200,7 @@ def report(database):
     return {'mode':'LIVE_PILOT','budget_usd':0.05,'upper_cost_usd':b.charged_micro/1_000_000,
         'manual_run_budget_usd':MANUAL_RUN_LIMIT_MICRO/1000000,'sealed':b.sealed,'auto_refresh':False,'pricing_date':PRICING_DATE,
         'calls':[{'id':c.id,'kind':c.kind,'status':c.status,'upper_cost_usd':c.charged_micro/1_000_000,
-                  'usage':c.usage,'elapsed_ms':c.elapsed_ms} for c in calls]}
+                  'usage':c.usage,'elapsed_ms':c.elapsed_ms,'diagnostic':(database.get(Setting,'live_diagnostic:'+c.id).value if database.get(Setting,'live_diagnostic:'+c.id) else None)} for c in calls]}
 
 
 def main():

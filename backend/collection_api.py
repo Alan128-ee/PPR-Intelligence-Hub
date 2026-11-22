@@ -155,3 +155,16 @@ def evidence(evidence_id: str, database=Depends(session)):
     if not item or item.dataset != MODE:
         fail(404, 'NOT_FOUND', 'Учебная публикация не найдена.')
     return {'mode': MODE, 'date': item.published_at, 'title': item.title, 'text': item.excerpt}
+
+
+class ResumePaid(BaseModel):
+    confirm_paid: bool = False
+
+
+@router.post('/jobs/{job_id}/resume',status_code=202)
+def resume_paid(job_id: str,value: ResumePaid,request: Request):
+    from backend.admin_auth import check_origin
+    from backend.manual_live import resume_manual
+    check_origin(request)
+    if not value.confirm_paid:fail(409,'PAID_CONFIRMATION','Подтвердите платное продолжение в прежнем бюджете.')
+    return {'job_id':resume_manual(job_id),'paid':True,'mode':'LIVE'}

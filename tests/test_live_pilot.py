@@ -296,3 +296,36 @@ def test_manual_run_budget_blocks_request_before_provider(live_ready):
     assert not called
     with db.Sessions() as d:
         assert d.get(LiveBudget,1).charged_micro==50_000
+
+
+def test_safe_connect_retry_and_admin_diagnostics(live_ready,monkeypatch):
+    from backend.models import Setting
+    monkeypatch.setattr('backend.live_pilot.sleep',lambda _:None)
+    attempts=[]
+    def mock(request):
+        attempts.append(request)
+        if len(attempts)<3:raise httpx.ConnectTimeout('fixture-pilot-key must never be recorded')
+        return httpx.Response(200,json={'content':'2026-11-18 Fixture'})
+    client=PilotClient(authorized=True,transport=httpx.MockTransport(mock))
+    result=client.request('/v1/tools/fetch',{'url':'https://www.cbr.ru/fixture'})
+    assert client.request('/v1/tools/fetch',{'url':'https://www.cbr.ru/fixture'})==result and len(attempts)==3
+    with db.Sessions() as d:
+        assert d.get(LiveBudget,1).charged_micro==750
+        diagnostics=list(d.scalars(select(Setting).where(Setting.key.startswith('live_diagnostic:'))))
+        assert diagnostics[0].value['exception_type']=='ConnectTimeout'
+        assert 'fixture-pilot-key' not in json.dumps(diagnostics[0].value)
+
+
+def test_http_failure_keeps_reserve_and_not_repaid(live_ready):
+    calls=[]
+    def mock(request):calls.append(request);return httpx.Response(503,text='fixture-pilot-key secret body')
+    client=PilotClient(authorized=True,transport=httpx.MockTransport(mock),budget_limit_micro=500000)
+    from backend.models import Setting
+    for _ in range(2):
+        with pytest.raises(PilotDenied):client.request('/v1/tools/fetch',{'url':'https://www.cbr.ru/failure'})
+    assert len(calls)==1
+    with db.Sessions() as d:
+        assert d.get(LiveBudget,1).charged_micro==750
+        diagnostic=d.scalar(select(Setting).where(Setting.key.startswith('live_diagnostic:'))).value
+        assert diagnostic['http_status']==503 and diagnostic['retry_safe'] is False
+        assert 'fixture-pilot-key' not in json.dumps(diagnostic)

@@ -103,12 +103,13 @@ function Panel({ tab, csrf }: { tab: Tab; csrf: string }) {
       }
       if (tab === 'live') {
         const result = value as { upper_cost_usd: number; budget_usd: number; manual_run_budget_usd: number; sealed: boolean;
-          calls: { id: string; kind: string; status: string; upper_cost_usd: number }[];
+          calls: { id: string; kind: string; status: string; upper_cost_usd: number; diagnostic?: { endpoint: string; http_status: number | null; exception_type: string; category: string; attempt: number; retry_safe: boolean } }[];
           news: { id: string; title: string; summary: string; publication_date: string; score: number; status: string; evidence: { url: string; name: string }[] }[];
           exports: { period: string; html: string; pptx: string }[]; acceptance?: { trials: number; stable_selection: boolean; minimum_published_recall: number; scope: string; score_calibration: string } | null };
         return <><p>LIVE отделён от DEMO. Автообновление выключено. Пользователи с общим паролем сайта могут подтвердить ручной платный сбор на главной; общий лимит сохраняется.</p>
-          <p>Лимит ручного запуска: ${result.manual_run_budget_usd.toFixed(2)}. Накопленный расход: ${result.upper_cost_usd.toFixed(6)}. {result.sealed ? 'Предыдущие операции завершены; следующий сбор требует ручного подтверждения.' : 'Выполняется подтверждённый ручной сбор.'}</p>
+          <p>Лимит ручного запуска: ${result.manual_run_budget_usd.toFixed(2)}. Накопленный расход: ${result.upper_cost_usd.toFixed(6)}. {result.sealed ? 'Операторский пилот закрыт. Ручной LIVE требует отдельного подтверждения; неопределённые вызовы не повторяются, их резерв сохранён.' : 'Выполняется подтверждённый ручной сбор.'}</p>
           <p>Запросов в журнале: {result.calls.length}. Это ограниченная выборка, полнота не подтверждена.</p>
+          {result.calls.filter(call => call.diagnostic).map(call => <p key={call.id}>Диагностика {call.kind}: {call.diagnostic?.category}; HTTP {call.diagnostic?.http_status ?? 'ответ не получен'}; {call.diagnostic?.exception_type}; попытка {call.diagnostic?.attempt}. Повтор {call.diagnostic?.retry_safe ? 'безопасен до отправки' : 'запрещён при неизвестном исходе'}.</p>)}
           {result.acceptance && <p>Контрольных прогонов: {result.acceptance.trials}. Отбор {result.acceptance.stable_selection ? 'совпадает' : 'различается'}. Полнота опубликованных событий в эталоне: {Math.round(result.acceptance.minimum_published_recall * 100)}%. {result.acceptance.scope} {result.acceptance.score_calibration}</p>}
           {result.exports.map(item => <p key={item.period}>{item.period}: <a href={`/api/admin/live/files/${item.html}/html`}>HTML</a> · <a href={`/api/admin/live/files/${item.pptx}/pptx`}>PPTX</a></p>)}
           <label>Поиск в LIVE-архиве<input value={liveQuery} onChange={event => setLiveQuery(event.target.value)} maxLength={150} placeholder="Без внешних запросов" /></label>

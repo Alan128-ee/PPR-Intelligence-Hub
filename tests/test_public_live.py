@@ -120,3 +120,45 @@ def test_manual_limits_api_and_partial_results(client,monkeypatch,stop_after,exp
     status=client.get('/api/status').json()
     assert status['run_budget_usd']==0.5 and status['max_publications_per_run']==30
     if expected:assert client.get('/api/news').json()['total']==expected
+
+
+def test_publication_metadata_conflicts_and_modified_date():
+    from backend.manual_live import publication_day
+    assert publication_day('<meta property="article:published_time" content="2026-11-18T10:00:00+03:00">')==date(2026,11,18)
+    assert publication_day('<script type="application/ld+json">{"@type":"NewsArticle","datePublished":"2026-11-18","dateModified":"2026-11-19"}</script>')==date(2026,11,18)
+    assert publication_day('<meta property="article:published_time" content="2026-11-18"><meta itemprop="datePublished" content="2026-11-19">') is None
+    assert publication_day('<meta property="article:published_time" content="invalid">2026-11-18') is None
+
+
+def test_manual_resume_keeps_checkpoint_budget_and_skips_completed(client):
+    from backend.manual_live import execute
+    from backend.models_jobs import Job
+    from backend.live_pilot import PilotDenied
+    from time import time
+    with db.Sessions.begin() as d:
+        d.add(Setting(key='manual_paid_enabled',value={'enabled':True}))
+        d.add(Setting(key='provider:deepseek',value={'encrypted_secret':'fixture'}))
+        d.add(Job(id='resume',dataset='DEMO',kind='manual_refresh',idempotency_key='resume',paid=True,status='queued',stage='queued',created=time(),updated=time(),payload={'date_from':'2026-11-18','date_to':'2026-11-18'},counts={},result={},errors=[],checkpoint={}))
+    class Fake:
+        failed=False
+        fetches=[]
+        def request(self,path,payload):
+            if path.endswith('search'):return {'results':[{'url':'https://www.cbr.ru/a'},{'url':'https://www.cbr.ru/b'}]}
+            if path.endswith('fetch'):
+                self.fetches.append(payload['url'])
+                if payload['url'].endswith('/b') and not self.failed:
+                    self.failed=True;raise PilotDenied('PROVIDER_CONNECT_FAILED')
+                self.text='Fixture '+payload['url']
+                return {'content':'2026-11-18 '+self.text}
+            return {'choices':[{'finish_reason':'stop','message':{'content':json.dumps({'topic':'law','summary':self.text,'evidence_ids':['source'],'scores':[5]*5})}}]}
+    fake=Fake();execute('resume',client=fake)
+    with db.Sessions.begin() as d:
+        job=d.get(Job,'resume');limit=job.checkpoint['budget_limit_micro']
+        assert job.counts['saved']==1 and job.result['stop_reason']=='provider_error'
+        assert job.payload['date_from']=='2026-11-18'
+        job.status='queued'
+    execute('resume',client=fake)
+    with db.Sessions() as d:
+        job=d.get(Job,'resume');assert job.checkpoint['budget_limit_micro']==limit
+        assert job.counts['saved']==2
+    assert fake.fetches.count('https://www.cbr.ru/a')==1
