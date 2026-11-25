@@ -38,8 +38,17 @@ class SourceTransport(httpx.BaseTransport):
         if request.url.scheme!='https' or request.url.port not in (None,443) or request.method!='GET':raise SourceError('unsafe_url')
         addresses={r[4][0] for r in socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)}
         if not addresses or any(not ipaddress.ip_address(ip).is_global or ipaddress.ip_address(ip).is_multicast for ip in addresses):raise SourceError('unsafe_dns')
-        pinned=httpx.Request(request.method,request.url.copy_with(host=sorted(addresses)[0]),headers={**dict(request.headers),'host':host},content=request.read(),extensions={**request.extensions,'sni_hostname':host})
-        return self.inner.handle_request(pinned)
+        content=request.read();last_error=None
+        # В Codespaces DNS часто возвращает IPv6 первым, хотя у контейнера нет
+        # рабочего IPv6-маршрута. Перебираем только уже проверенные публичные IP,
+        # сохраняя исходные Host и SNI; это не ослабляет защиту от DNS rebinding.
+        ordered=sorted(addresses,key=lambda value:(ipaddress.ip_address(value).version,value))
+        for address in ordered:
+            pinned=httpx.Request(request.method,request.url.copy_with(host=address),headers={**dict(request.headers),'host':host},content=content,extensions={**request.extensions,'sni_hostname':host})
+            try:return self.inner.handle_request(pinned)
+            except (httpx.HTTPError,OSError) as error:last_error=error
+        if last_error:raise last_error
+        raise SourceError('network')
     def close(self):self.inner.close()
 
 

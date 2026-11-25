@@ -121,6 +121,20 @@ def test_robots_redirect_dns_and_xml_entities_are_not_bypassed(monkeypatch):
     with pytest.raises(SourceError,match='xml_entities'):parse_feed('<!DOCTYPE rss [<!ENTITY x SYSTEM "file:///etc/passwd">]><rss/>',BASE)
 
 
+def test_source_transport_prefers_public_ipv4_before_ipv6(monkeypatch):
+    monkeypatch.setattr('socket.getaddrinfo',lambda *a,**k:[
+        (None,None,None,None,('2606:4700:4700::1111',443)),
+        (None,None,None,None,('1.1.1.1',443)),
+    ])
+    requested=[]
+    transport=SourceTransport()
+    transport.inner=httpx.MockTransport(lambda request:(requested.append(request.url.host) or httpx.Response(200,content=b'ok')))
+    try:
+        response=transport.handle_request(httpx.Request('GET',BASE+'/news'))
+        assert response.status_code==200 and requested==['1.1.1.1']
+    finally:transport.close()
+
+
 def test_source_crawl_policy_is_respected_without_waiting_minutes():
     def handler(request):
         assert request.url.path=='/robots.txt'
