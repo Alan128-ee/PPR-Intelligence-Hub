@@ -3,6 +3,8 @@ import ipaddress
 import json
 import re
 import socket
+from datetime import datetime
+from email.utils import parsedate_to_datetime
 from time import monotonic,sleep
 from urllib.parse import urlsplit,urljoin
 from urllib.robotparser import RobotFileParser
@@ -54,7 +56,7 @@ class SourceTransport(httpx.BaseTransport):
 
 class SourceHttp:
     def __init__(self,hosts,transport=None):
-        self.hosts=set(hosts)-{'api.deepseek.com'};self.cache={};self.robots={};self.last_request={}
+        self.hosts=set(hosts)-{'api.deepseek.com'};self.cache={};self.robots={};self.last_request={};self.feed_dates={}
         self.client=httpx.Client(transport=transport or SourceTransport(),trust_env=False,follow_redirects=False,timeout=httpx.Timeout(10,connect=5),headers={'User-Agent':AGENT})
     def close(self):self.client.close()
     def valid(self,url):
@@ -106,23 +108,33 @@ class SourceHttp:
     def get(self,url):return self._read(url)
 
 
-def parse_feed(body,base):
+def parse_feed(body,base,date_evidence=None):
     if re.search(r'<!DOCTYPE|<!ENTITY',body,re.I):raise SourceError('xml_entities')
     try:root=ElementTree.fromstring(body)
     except ElementTree.ParseError:raise SourceError('feed_format') from None
     values=[]
     for item in root.findall('./channel/item'):
         link=item.findtext('link')
-        if link:values.append(urljoin(base,link.strip()))
+        if link:
+            value=urljoin(base,link.strip());values.append(value)
+            published=item.findtext('pubDate')
+            if date_evidence is not None and published:
+                try:date_evidence[value]=parsedate_to_datetime(published).date().isoformat()
+                except (TypeError,ValueError,OverflowError):pass
     for entry in root.findall('{http://www.w3.org/2005/Atom}entry'):
+        value=None
         for link in entry.findall('{http://www.w3.org/2005/Atom}link'):
-            if link.get('rel','alternate')=='alternate' and link.get('href'):values.append(urljoin(base,link.get('href')));break
+            if link.get('rel','alternate')=='alternate' and link.get('href'):value=urljoin(base,link.get('href'));values.append(value);break
+        published=entry.findtext('{http://www.w3.org/2005/Atom}published')
+        if date_evidence is not None and value and published:
+            try:date_evidence[value]=datetime.fromisoformat(published.replace('Z','+00:00')).date().isoformat()
+            except (TypeError,ValueError):pass
     return values[:100]
 
 
 def discover(http,source):
     address,kind,body=http.get(source.section_url)
-    if source.kind=='rss' or kind in ('application/rss+xml','application/atom+xml','application/xml','text/xml'):return parse_feed(body,address)
+    if source.kind=='rss' or kind in ('application/rss+xml','application/atom+xml','application/xml','text/xml'):return parse_feed(body,address,http.feed_dates)
     if source.kind=='api' or kind=='application/json':
         try:value=json.loads(body)
         except ValueError:raise SourceError('api_format') from None
@@ -133,7 +145,7 @@ def discover(http,source):
     html=BeautifulSoup(body,'html.parser')
     for feed in html.select('link[rel~=alternate][href]'):
         if feed.get('type') in ('application/rss+xml','application/atom+xml'):
-            target=urljoin(address,feed['href']);feed_url,_,xml=http.get(target);return parse_feed(xml,feed_url)
+            target=urljoin(address,feed['href']);feed_url,_,xml=http.get(target);return parse_feed(xml,feed_url,http.feed_dates)
     root=html.find('main') or html.find('body') or html
     values=[address] if html.find('article') and html.find('h1') else []
     for link in root.select('a[href]'):

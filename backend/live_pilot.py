@@ -4,6 +4,7 @@ import hashlib
 import ipaddress
 import json
 import math
+import re
 import socket
 import sys
 from time import monotonic, time, sleep
@@ -76,14 +77,23 @@ def reservation(path, payload):
     if path in ('/v1/tools/search','/v1/tools/fetch'): return 750
     if path != '/chat/completions' or payload.get('model') not in MODELS:
         raise PilotDenied('Метод не разрешён.')
-    if set(payload) - {'model','messages','max_tokens','thinking','response_format','stream','temperature'}:
+    web_tools=payload.get('tools')
+    allowed={'model','messages','max_tokens','thinking','response_format','stream','temperature'}
+    if web_tools is not None:allowed|={'tools','tool_choice','safety_check'}
+    if set(payload) - allowed:
         raise PilotDenied('Веб-инструменты и дополнительные параметры запрещены.')
     messages=payload.get('messages')
     if (not isinstance(messages,list) or not 1<=len(messages)<=4 or
         any(not isinstance(m,dict) or set(m)!={'role','content'} or m['role'] not in ('system','user')
             or not isinstance(m['content'],str) for m in messages) or
-        payload.get('response_format')!={'type':'json_object'}):
+        (payload.get('response_format')!={'type':'json_object'} if web_tools is None else payload.get('response_format') not in (None,{'type':'text'}))):
         raise PilotDenied('Только ограниченные текстовые JSON-запросы без файлов и изображений.')
+    if web_tools is not None:
+        if (not isinstance(web_tools,list) or not 1<=len(web_tools)<=2 or
+            any(not isinstance(tool,dict) or set(tool)!={'type'} or tool['type'] not in ('deepseek_web_search','deepseek_read_url') for tool in web_tools) or
+            len({tool['type'] for tool in web_tools})!=len(web_tools) or payload.get('tool_choice','auto') not in ('auto','required') or
+            payload.get('safety_check') not in (None,{'level':'high'})):
+            raise PilotDenied('Неверная конфигурация веб-инструментов DeepSeek.')
     if 'temperature' in payload and (type(payload['temperature']) not in (int,float) or not 0<=payload['temperature']<=2):
         raise PilotDenied('Неверная температура.')
     maximum = payload.get('max_tokens')
@@ -94,14 +104,14 @@ def reservation(path, payload):
     return math.ceil((len(raw)+2048)*inp + maximum*out)
 
 
-def validate_target(path,payload):
+def validate_target(path,payload,source_hosts=None):
     if path == '/v1/tools/search':
         if set(payload) != {'query','count','need_content'} or not 1 <= len(payload['query']) <=128 or payload['count']>5 or payload['need_content'] is not False:
             raise PilotDenied('Недопустимый поисковый запрос.')
     if path == '/v1/tools/fetch':
         from urllib.parse import urlsplit
         p=urlsplit(payload.get('url',''))
-        if set(payload) != {'url'} or p.scheme!='https' or p.hostname not in SOURCE_HOSTS or p.username or p.password or p.port not in (None,443) or p.fragment:
+        if set(payload) != {'url'} or p.scheme!='https' or p.hostname not in (source_hosts or SOURCE_HOSTS) or p.username or p.password or p.port not in (None,443) or p.fragment:
             raise PilotDenied('Источник не разрешён для пилота.')
 
 
@@ -111,6 +121,14 @@ class PilotClient:
         self.transport=transport
         self.budget_limit_micro=budget_limit_micro
         self.kind_prefix=kind_prefix
+        self.source_hosts=set(SOURCE_HOSTS)
+    def allow_source_host(self,host):
+        if not isinstance(host,str) or len(host)>253 or not re.fullmatch(r'[A-Za-z0-9.-]+',host) or '..' in host:
+            raise PilotDenied('Недопустимый домен источника.')
+        addresses={item[4][0] for item in socket.getaddrinfo(host,443,type=socket.SOCK_STREAM)}
+        if not addresses or any(not ipaddress.ip_address(value).is_global for value in addresses):
+            raise PilotDenied('Непубличный DNS адрес источника.')
+        self.source_hosts.add(host.lower())
     def request(self,path,payload,*,acceptance_slot=None):
         for attempt in range(3):
             try:return self._request_once(path,payload,acceptance_slot=acceptance_slot)
@@ -119,7 +137,7 @@ class PilotClient:
                 sleep(0.2*(attempt+1))
 
     def _request_once(self,path,payload,*,acceptance_slot=None):
-        validate_target(path,payload)
+        validate_target(path,payload,self.source_hosts)
         reserve=reservation(path,payload)
         request_hash=hashlib.sha256(json.dumps([path,payload],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
         identifier=request_hash
@@ -173,7 +191,8 @@ class PilotClient:
             charge=reserve
             if path=='/chat/completions':
                 inp,out=MODELS[payload['model']]
-                prompt,completion=usage.get('prompt_tokens'),usage.get('completion_tokens')
+                prompt=usage.get('prompt_tokens',usage.get('input_tokens'))
+                completion=usage.get('completion_tokens',usage.get('output_tokens'))
                 if type(prompt) is not int or type(completion) is not int or prompt<0 or completion<0:
                     raise PilotDenied('Нет проверяемого usage; резерв сохранён.')
                 charge=math.ceil(prompt*inp+completion*out)

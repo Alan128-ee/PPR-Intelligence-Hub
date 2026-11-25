@@ -42,7 +42,7 @@ def test_stagnation_saves_wrapped_analysis_and_normalizes_tracking_urls(client):
     with db.Sessions() as d:
         j=d.get(Job,'regression')
         assert j.counts['saved']==j.counts['found']==1
-        assert j.result['stop_reason']=='sources_exhausted'
+        assert j.result['stop_reason']=='minimum_not_reached'
         assert j.counts['sources_checked']==0
         assert d.get(LiveBudget,1).charged_micro==0
     assert fake.searches==9 and fake.fetches==fake.analyses==1
@@ -62,7 +62,7 @@ def test_cached_unknown_is_warning_not_stop_reason(client):
             return super().request(path,payload)
     fake=Partial();execute('regression',client=fake,source_http=FakeSourceHttp(fake))
     with db.Sessions() as d:
-        j=d.get(Job,'regression');assert j.result['stop_reason']=='sources_exhausted'
+        j=d.get(Job,'regression');assert j.result['stop_reason']=='minimum_not_reached'
         assert j.counts['saved']==1 and j.counts['uncertain']==1 and j.result['warnings']
 
 

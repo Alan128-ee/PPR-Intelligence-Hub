@@ -33,14 +33,20 @@ def page(index,day='2026-11-18'):
 
 
 class Analysis:
-    def __init__(self,search_allowed=False):self.searches=0;self.analyses=0;self.search_allowed=search_allowed
+    supports_discovery_planner=True
+    def __init__(self,search_allowed=False):self.searches=0;self.analyses=0;self.plans=0;self.fetches=0;self.search_allowed=search_allowed
     def request(self,path,payload):
-        assert path!='/v1/tools/fetch','Paid Fetch must never be used'
+        if path=='/v1/tools/fetch':
+            self.fetches+=1;return {'content':'Undated source material without publication date.'}
         if path.endswith('search'):
             assert self.search_allowed,'Sources already supplied 30 publications: search forbidden'
             self.searches+=1;return {'results':[]}
-        assert path=='/chat/completions';self.analyses+=1
+        assert path=='/chat/completions'
         task=json.loads(payload['messages'][-1]['content'])
+        if task.get('schema_version')=='manual-discovery-v1':
+            self.plans+=1
+            return {'choices':[{'finish_reason':'stop','message':{'content':json.dumps({'queries':[{'topic':'company','query':'новости ППР ноябрь 2026'}]})}}]}
+        self.analyses+=1
         quote=re.search(r'Fixture publication [0-9]+[.]',task['source_text'])[0]
         return {'choices':[{'finish_reason':'stop','message':{'content':json.dumps({'topic':'company','summary':quote,'evidence_ids':['source'],'scores':[5]*5})}}]}
 
@@ -93,12 +99,72 @@ def test_rejection_counts_and_inactive_sources(client):
     try:execute('source-first',client=provider,source_http=http)
     finally:http.close()
     with db.Sessions() as d:
-        j=d.get(Job,'source-first');assert j.counts['sources_checked']==1 and j.counts['saved']==1 and j.counts['rejected']==2
-        assert j.result['stop_reason']=='sources_exhausted'
-        assert sum(v['count'] for v in j.result['rejection_reasons'])==2
+        j=d.get(Job,'source-first');assert j.counts['sources_checked']==1 and j.counts['saved']==1 and j.counts['rejected']==0
+        assert j.counts['unverified']==2 and j.result['stop_reason']=='minimum_not_reached'
+        assert len(j.result['unverified_candidates'])==2
         assert j.counts['searches']==provider.searches==9
         assert provider.analyses==1
-        assert j.checkpoint['rejections']=={'date_missing':1,'http_403':1}
+        assert provider.fetches==1 and len(j.checkpoint['unverified'])==2
+        assert len(d.get(Setting,'live_unverified_candidates').value['items'])==2
+
+
+def test_rss_publication_date_is_valid_evidence_when_page_has_no_date(client):
+    prepare([source()])
+    def handler(request):
+        if request.url.path=='/robots.txt':return httpx.Response(404)
+        if request.url.path=='/feed':
+            return httpx.Response(200,headers={'Content-Type':'application/rss+xml'},text='<rss><channel><item><link>'+BASE+'/news/7</link><pubDate>Wed, 18 Nov 2026 10:00:00 +0300</pubDate></item></channel></rss>')
+        return httpx.Response(200,headers={'Content-Type':'text/html'},text='<article><h1>Fixture 7</h1><p>Fixture publication 7.</p></article>')
+    provider=Analysis(search_allowed=True);http=SourceHttp({'source.example.org'},transport=httpx.MockTransport(handler))
+    try:execute('source-first',client=provider,source_http=http)
+    finally:http.close()
+    with db.Sessions() as d:
+        job=d.get(Job,'source-first');assert job.counts['saved']==1 and job.counts['unverified']==0
+    assert provider.fetches==0
+
+
+def test_parser_failure_uses_verified_fetch_without_publishing_unverified(client):
+    prepare([source()])
+    class FetchAnalysis(Analysis):
+        def request(self,path,payload):
+            if path=='/v1/tools/fetch':
+                self.fetches+=1
+                return {'title':'Fixture 8','content':'# Fixture 8\n\n18.11.2026\n\nFixture publication 8.'}
+            return super().request(path,payload)
+    def handler(request):
+        if request.url.path=='/robots.txt':return httpx.Response(404)
+        if request.url.path=='/feed':return httpx.Response(200,headers={'Content-Type':'application/rss+xml'},text='<rss><channel><item><link>'+BASE+'/news/8</link></item></channel></rss>')
+        return httpx.Response(200,headers={'Content-Type':'text/html'},text='<html><body>broken layout without article</body></html>')
+    provider=FetchAnalysis(search_allowed=True);http=SourceHttp({'source.example.org'},transport=httpx.MockTransport(handler))
+    try:execute('source-first',client=provider,source_http=http)
+    finally:http.close()
+    with db.Sessions() as d:
+        job=d.get(Job,'source-first');assert job.counts['saved']==1 and job.counts['unverified']==0
+    assert provider.fetches==1 and provider.analyses==1
+
+
+def test_search_continues_on_alternative_source_until_five_confirmed(client):
+    prepare([source()])
+    class AutonomousAnalysis(Analysis):
+        def request(self,path,payload):
+            if path.endswith('search'):
+                self.searches+=1
+                return {'results':[{'url':f'https://alternative.example.org/news/{i}','title':f'Fixture {i}'} for i in range(5)]} if self.searches==1 else {'results':[]}
+            return super().request(path,payload)
+    def handler(request):
+        if request.url.path=='/robots.txt':return httpx.Response(404)
+        if request.url.path=='/feed':return httpx.Response(503)
+        index=int(request.url.path.rsplit('/',1)[1])
+        return httpx.Response(200,headers={'Content-Type':'text/html'},text=page(index))
+    provider=AutonomousAnalysis(search_allowed=True);http=SourceHttp({'source.example.org'},transport=httpx.MockTransport(handler))
+    try:execute('source-first',client=provider,source_http=http)
+    finally:http.close()
+    with db.Sessions() as d:
+        job=d.get(Job,'source-first')
+        assert job.counts['saved']==5 and job.counts['sources_failed']==1
+        assert job.result['stop_reason']=='search_exhausted'
+        assert job.counts['unverified']==1 and job.result['unverified_candidates'][0]['source_id']=='active'
+    assert provider.plans==1 and provider.searches==9 and provider.analyses==5
 
 
 def test_robots_redirect_dns_and_xml_entities_are_not_bypassed(monkeypatch):
