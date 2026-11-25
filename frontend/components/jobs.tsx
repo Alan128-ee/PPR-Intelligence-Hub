@@ -47,10 +47,12 @@ export function JobPanel({ id, onDone, admin = false, csrf }: { id: string; onDo
     {error && <p role="alert">{error} <button onClick={() => { setError(''); retry(count => count + 1); }}>Повторить проверку</button></p>}
     {job ? <><strong>{labels[job.stage] ?? labels[job.status] ?? job.status}</strong>
       {job.progress !== null && <progress max={100} value={job.progress} aria-label="Прогресс задачи" />}
-      {Object.keys(job.counts).length > 0 && <p>Найдено: {job.counts.found ?? 0}; проверено: {job.counts.checked ?? 0}; отклонено: {job.counts.rejected ?? 0}; дублей: {job.counts.duplicates ?? 0}; неопределённых вызовов: {job.counts.uncertain ?? 0}; сохранено: {job.counts.saved ?? 0}; поисковых запросов: {job.counts.searches ?? 0}</p>}
+      {Object.keys(job.counts).length > 0 && <p>Проверено источников: {job.counts.sources_checked ?? 0}; недоступно источников: {job.counts.sources_failed ?? 0}; найдено: {job.counts.found ?? 0}; проверено: {job.counts.checked ?? 0}; отклонено: {job.counts.rejected ?? 0}; дублей: {job.counts.duplicates ?? 0}; неопределённых вызовов: {job.counts.uncertain ?? 0}; сохранено: {job.counts.saved ?? 0}; поисковых запросов: {job.counts.searches ?? 0}</p>}
       {job.paid && job.result?.budget_usd !== undefined && <p>Расход запуска: ${job.result.spent_usd?.toFixed(6) ?? '0.000000'} из $0.50</p>}
       {job.result?.stop_message && <p>{job.result.stop_message}</p>}
       {job.paid && (job.recovery?.can_resume || job.recovery?.can_restart) && <><label><input type="checkbox" checked={confirmResume} onChange={event => setConfirmResume(event.target.checked)}/>{job.recovery?.can_restart ? 'Подтверждаю новый ручной запуск с отдельным бюджетом до $0.50. Прежний резерв сохраняется.' : 'Подтверждаю продолжение в остатке исходного бюджета $0.50.'}</label><button disabled={!confirmResume || resume.busy} onClick={resume.run}>{job.recovery?.can_restart ? 'Начать новый ручной запуск' : 'Продолжить сбор'}</button>{job.recovery?.reason && <p>{job.recovery.reason}</p>}{resume.error && <p role="alert">{resume.error}</p>}</>}
+      {job.result?.rejection_reasons?.map(item => <p key={item.reason}>{item.reason}: {item.count}</p>)}
+      {job.result?.source_failures?.map(item => <p key={item.source_id}>Источник {item.source_id}: {item.reason}</p>)}
       {job.result?.warnings?.map((warning,index) => <p key={`warning-${index}`}>{warning}</p>)}
       {job.errors.map((message, index) => <p key={index}>{message}</p>)}
       {!terminal.has(job.status) && <button disabled={cancel.busy || Boolean(cancel.result)} onClick={cancel.run}>Отменить</button>}

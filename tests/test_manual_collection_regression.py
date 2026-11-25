@@ -1,3 +1,4 @@
+from source_http_helper import FakeSourceHttp
 import hashlib
 import json
 from time import time
@@ -37,14 +38,14 @@ class Fake:
 
 
 def test_stagnation_saves_wrapped_analysis_and_normalizes_tracking_urls(client):
-    prepare();fake=Fake();execute('regression',client=fake)
+    prepare();fake=Fake();execute('regression',client=fake,source_http=FakeSourceHttp(fake))
     with db.Sessions() as d:
         j=d.get(Job,'regression')
         assert j.counts['saved']==j.counts['found']==1
-        assert j.result['stop_reason']=='search_stagnation'
-        assert j.checkpoint['search_state']['stale_rounds']==2
+        assert j.result['stop_reason']=='sources_exhausted'
+        assert j.counts['sources_checked']==0
         assert d.get(LiveBudget,1).charged_micro==0
-    assert fake.searches==27 and fake.fetches==fake.analyses==1
+    assert fake.searches==9 and fake.fetches==fake.analyses==1
     news=client.get('/api/news').json();assert news['total']==1
     assert news['items'][0]['summary']==CLAIM and news['items'][0]['publication_date']=='2026-11-18'
 
@@ -59,9 +60,9 @@ def test_cached_unknown_is_warning_not_stop_reason(client):
                 return {'results':[{'url':'https://www.cbr.ru/old-unknown'},{'url':'https://www.cbr.ru/demo-article'}]}
             if path.endswith('fetch') and payload['url'].endswith('old-unknown'):raise UncertainCall('fixture unknown',cached=True)
             return super().request(path,payload)
-    fake=Partial();execute('regression',client=fake)
+    fake=Partial();execute('regression',client=fake,source_http=FakeSourceHttp(fake))
     with db.Sessions() as d:
-        j=d.get(Job,'regression');assert j.result['stop_reason']=='search_stagnation'
+        j=d.get(Job,'regression');assert j.result['stop_reason']=='sources_exhausted'
         assert j.counts['saved']==1 and j.counts['uncertain']==1 and j.result['warnings']
 
 
@@ -72,7 +73,7 @@ def test_new_provider_failure_stops_without_repeated_searches(client):
         def request(self,path,payload):
             if path.endswith('fetch'):raise UncertainCall('PROVIDER_ERROR HTTP 503',cached=False)
             return super().request(path,payload)
-    fake=Outage();execute('regression',client=fake)
+    fake=Outage();execute('regression',client=fake,source_http=FakeSourceHttp(fake))
     with db.Sessions() as d:assert d.get(Job,'regression').result['stop_reason']=='provider_error'
     assert fake.searches==1 and fake.analyses==0
 

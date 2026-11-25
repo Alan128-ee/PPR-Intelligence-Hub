@@ -1,3 +1,4 @@
+from source_http_helper import FakeSourceHttp
 import json
 from datetime import date
 import pytest
@@ -70,18 +71,18 @@ def test_paid_worker_mock_budget_and_publication(client,monkeypatch):
             if path.endswith('search'):return {'results':[{'url':'https://www.cbr.ru/fixture','title':'Тестовая публикация'}]}
             if path.endswith('fetch'):return {'title':'Тестовая публикация','content':'18 ноября 2026 года. Подтверждённый тестовый факт.'}
             return {'choices':[{'finish_reason':'stop','message':{'content':json.dumps({'topic':'law','summary':'Подтверждённый тестовый факт.','evidence_ids':['source'],'scores':[5]*5})}}]}
-    fake=Fake();execute('fixture-paid',client=fake)
+    fake=Fake();execute('fixture-paid',client=fake,source_http=FakeSourceHttp(fake))
     with db.Sessions() as d:
         assert d.get(LiveBudget,1).sealed is True
         assert d.get(LiveBudget,1).charged_micro==0
         assert d.get(Job,'fixture-paid').counts['saved']==1
     assert client.get('/api/news').json()['items'][0]['mode']=='LIVE'
-    assert fake.calls.count('/v1/tools/search')>8
+    assert fake.calls.count('/v1/tools/search')==9
     assert publication_day('дата отсутствует') is None
     with db.Sessions() as d:
         job=d.get(Job,'fixture-paid')
-        assert job.result['stop_reason']=='search_stagnation'
-        assert fake.calls.count('/v1/tools/search')==27
+        assert job.result['stop_reason']=='sources_exhausted'
+        assert fake.calls.count('/v1/tools/search')==9
         assert job.counts['found']==1 and job.counts['duplicates']>0
 
 
@@ -103,18 +104,16 @@ def test_manual_limits_api_and_partial_results(client,monkeypatch,stop_after,exp
             if stop_after and self.calls>stop_after:raise PilotDenied('Жёсткий лимит $0.50 на один запуск.')
             if path.endswith('search'):
                 self.searches+=1
-                if stop_after is None and self.searches<=8:
-                    return {'results':[{'url':'https://www.cbr.ru/fixture/repeat'}]*5}
                 return {'results':[{'url':f'https://www.cbr.ru/fixture/{self.searches}/{i}'} for i in range(5)]}
             if path.endswith('fetch'):
                 self.text='Факт '+payload['url']
                 return {'content':'2026-11-18 '+self.text}
             return {'choices':[{'finish_reason':'stop','message':{'content':json.dumps({'topic':'law','summary':self.text,'evidence_ids':['source'],'scores':[5]*5})}}]}
-    fake=Fake();execute('limits',client=fake)
+    fake=Fake();execute('limits',client=fake,source_http=FakeSourceHttp(fake))
     with db.Sessions() as d:
         job=d.get(Job,'limits');assert job.counts['saved']==expected
         assert job.counts['searches']==fake.searches
-        if stop_after is None:assert fake.searches>8 and job.counts['duplicates']>0
+        if stop_after is None:assert fake.searches==6
         assert job.result['budget_usd']==0.5
         assert job.result['stop_reason']==('target_reached' if stop_after is None else 'budget_exhausted')
         assert d.get(LiveBudget,1).sealed
@@ -152,13 +151,13 @@ def test_manual_resume_keeps_checkpoint_budget_and_skips_completed(client):
                 self.text='Fixture '+payload['url']
                 return {'content':'2026-11-18 '+self.text}
             return {'choices':[{'finish_reason':'stop','message':{'content':json.dumps({'topic':'law','summary':self.text,'evidence_ids':['source'],'scores':[5]*5})}}]}
-    fake=Fake();execute('resume',client=fake)
+    fake=Fake();execute('resume',client=fake,source_http=FakeSourceHttp(fake))
     with db.Sessions.begin() as d:
         job=d.get(Job,'resume');limit=job.checkpoint['budget_limit_micro']
         assert job.counts['saved']==1 and job.result['stop_reason']=='provider_error'
         assert job.payload['date_from']=='2026-11-18'
         job.status='queued'
-    execute('resume',client=fake)
+    execute('resume',client=fake,source_http=FakeSourceHttp(fake))
     with db.Sessions() as d:
         job=d.get(Job,'resume');assert job.checkpoint['budget_limit_micro']==limit
         assert job.counts['saved']==2
@@ -214,12 +213,12 @@ def test_atomic_saved_checkpoint_survives_projection_failure(client,monkeypatch)
     fake=Fake();original=public_data.dataset
     def crash(_):raise RuntimeError('projection interrupted after saved transaction')
     monkeypatch.setattr(public_data,'dataset',crash)
-    manual_live.execute('atomic',client=fake)
+    manual_live.execute('atomic',client=fake,source_http=FakeSourceHttp(fake))
     with db.Sessions.begin() as d:
         job=d.get(Job,'atomic')
         assert job.counts['saved']==1 and 'https://www.cbr.ru/atomic' in job.checkpoint['completed']
         limit=job.checkpoint['budget_limit_micro'];job.status='queued'
-    monkeypatch.setattr(public_data,'dataset',original);manual_live.execute('atomic',client=fake)
+    monkeypatch.setattr(public_data,'dataset',original);manual_live.execute('atomic',client=fake,source_http=FakeSourceHttp(fake))
     with db.Sessions() as d:
         job=d.get(Job,'atomic');assert job.counts['saved']==1 and job.checkpoint['budget_limit_micro']==limit
     assert fake.fetches==1

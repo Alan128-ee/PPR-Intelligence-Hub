@@ -1,0 +1,129 @@
+import json
+import re
+from time import time
+from types import SimpleNamespace
+import httpx
+import pytest
+from backend import db
+from backend.models import Source,Setting
+from backend.models_jobs import Job
+from backend.models_live import LiveBudget
+from backend.manual_live import execute
+from backend.source_reader import SourceHttp,SourceTransport,SourceError,discover,parse_feed
+
+BASE='https://source.example.org'
+
+
+def source(identifier='active',kind='rss',path='/feed',status='verified'):
+    return Source(id=identifier,dataset='LIVE',name='DEMO test source',section_url=BASE+path,topic='company',kind=kind,status=status,enabled=True,trust=2)
+
+
+def prepare(sources):
+    with db.Sessions.begin() as d:
+        d.add_all(sources)
+        d.add(Setting(key='manual_paid_enabled',value={'enabled':True}))
+        d.add(Setting(key='provider:deepseek',value={'encrypted_secret':'fixture-not-a-real-key'}))
+        d.add(Job(id='source-first',dataset='DEMO',kind='manual_refresh',idempotency_key='source-first',paid=True,status='queued',stage='queued',created=time(),updated=time(),payload={'date_from':'2026-11-01','date_to':'2026-11-19'},counts={},checkpoint={},result={},errors=[]))
+
+
+def page(index,day='2026-11-18'):
+    return f'<meta property="article:published_time" content="{day}"><article><h1>Fixture {index}</h1><p>Fixture publication {index}.</p></article>'
+
+
+class Analysis:
+    def __init__(self,search_allowed=False):self.searches=0;self.analyses=0;self.search_allowed=search_allowed
+    def request(self,path,payload):
+        assert path!='/v1/tools/fetch','Paid Fetch must never be used'
+        if path.endswith('search'):
+            assert self.search_allowed,'Sources already supplied 30 publications: search forbidden'
+            self.searches+=1;return {'results':[]}
+        assert path=='/chat/completions';self.analyses+=1
+        task=json.loads(payload['messages'][-1]['content'])
+        quote=re.search(r'Fixture publication [0-9]+[.]',task['source_text'])[0]
+        return {'choices':[{'finish_reason':'stop','message':{'content':json.dumps({'topic':'company','summary':quote,'evidence_ids':['source'],'scores':[5]*5})}}]}
+
+
+def test_thirty_rss_publications_saved_before_any_paid_search(client):
+    prepare([source()]);requests=[]
+    def handler(request):
+        requests.append(str(request.url))
+        if request.url.path=='/robots.txt':return httpx.Response(404)
+        if request.url.path=='/feed':return httpx.Response(200,headers={'Content-Type':'application/rss+xml'},text='<rss><channel>'+''.join(f'<item><link>{BASE}/news/{i}</link></item>' for i in range(31))+'</channel></rss>')
+        return httpx.Response(200,headers={'Content-Type':'text/html'},text=page(int(request.url.path.rsplit('/',1)[1])))
+    provider=Analysis();http=SourceHttp({'source.example.org'},transport=httpx.MockTransport(handler))
+    try:execute('source-first',client=provider,source_http=http)
+    finally:http.close()
+    with db.Sessions() as d:
+        j=d.get(Job,'source-first');assert j.counts['sources_checked']==1 and j.counts['saved']==30
+        assert j.result['stop_reason']=='target_reached' and d.get(LiveBudget,1).charged_micro==0
+    assert provider.analyses==30 and provider.searches==0
+    assert len([r for r in requests if '/news/' in r])==30
+    assert client.get('/api/news?page_size=100').json()['total']==30
+
+
+@pytest.mark.parametrize('kind,body,ctype,links',[
+ ('rss','<feed xmlns="http://www.w3.org/2005/Atom"><entry><link href="/news/1"/></entry></feed>','application/atom+xml',[BASE+'/news/1']),
+ ('api','{"items":[{"url":"/news/1"}]}','application/json',[BASE+'/news/1']),
+ ('html','<main><a href="?id=1">Article</a></main>','text/html',[BASE+'/feed?id=1']),
+ ('html','<link rel="alternate" type="application/rss+xml" href="/rss">','text/html',[BASE+'/news/1']),
+])
+def test_api_atom_html_and_discovered_rss_are_read_directly(kind,body,ctype,links):
+    def handler(request):
+        if request.url.path=='/robots.txt':return httpx.Response(404)
+        if request.url.path=='/rss':return httpx.Response(200,headers={'Content-Type':'application/rss+xml'},text='<rss><channel><item><link>/news/1</link></item></channel></rss>')
+        return httpx.Response(200,headers={'Content-Type':ctype},text=body)
+    http=SourceHttp({'source.example.org'},transport=httpx.MockTransport(handler))
+    try:assert discover(http,source(kind=kind))==links
+    finally:http.close()
+
+
+def test_rejection_counts_and_inactive_sources(client):
+    prepare([source(),source('pending',path='/must-not-read',status='pending')])
+    requests=[]
+    def handler(request):
+        requests.append(request.url.path)
+        assert request.url.path!='/must-not-read'
+        if request.url.path=='/robots.txt':return httpx.Response(404)
+        if request.url.path=='/feed':return httpx.Response(200,headers={'Content-Type':'application/rss+xml'},text='<rss><channel>'+''.join(f'<item><link>{BASE}/news/{i}</link></item>' for i in range(3))+'</channel></rss>')
+        if request.url.path=='/news/2':return httpx.Response(403)
+        return httpx.Response(200,headers={'Content-Type':'text/html'},text=page(0) if request.url.path=='/news/0' else '<article><h1>No date</h1><p>Undated source material with enough text.</p></article>')
+    provider=Analysis(search_allowed=True);http=SourceHttp({'source.example.org'},transport=httpx.MockTransport(handler))
+    try:execute('source-first',client=provider,source_http=http)
+    finally:http.close()
+    with db.Sessions() as d:
+        j=d.get(Job,'source-first');assert j.counts['sources_checked']==1 and j.counts['saved']==1 and j.counts['rejected']==2
+        assert j.result['stop_reason']=='sources_exhausted'
+        assert sum(v['count'] for v in j.result['rejection_reasons'])==2
+        assert j.counts['searches']==provider.searches==9
+        assert provider.analyses==1
+        assert j.checkpoint['rejections']=={'date_missing':1,'http_403':1}
+
+
+def test_robots_redirect_dns_and_xml_entities_are_not_bypassed(monkeypatch):
+    requested=[]
+    def handler(request):
+        requested.append(str(request.url))
+        if request.url.path=='/robots.txt':return httpx.Response(200,text='User-agent: *\nDisallow: /blocked')
+        return httpx.Response(302,headers={'Location':'https://127.0.0.1/private'})
+    http=SourceHttp({'source.example.org'},transport=httpx.MockTransport(handler))
+    try:
+        with pytest.raises(SourceError,match='robots_denied'):http.get(BASE+'/blocked')
+        with pytest.raises(SourceError,match='unsafe_url'):http.get(BASE+'/redirect')
+        assert not any('127.0.0.1' in v for v in requested)
+    finally:http.close()
+    monkeypatch.setattr('socket.getaddrinfo',lambda *a,**k:[(None,None,None,None,('127.0.0.1',443))])
+    transport=SourceTransport()
+    try:
+        with pytest.raises(SourceError,match='unsafe_dns'):transport.handle_request(httpx.Request('GET',BASE))
+    finally:transport.close()
+    with pytest.raises(SourceError,match='xml_entities'):parse_feed('<!DOCTYPE rss [<!ENTITY x SYSTEM "file:///etc/passwd">]><rss/>',BASE)
+
+
+def test_source_crawl_policy_is_respected_without_waiting_minutes():
+    def handler(request):
+        assert request.url.path=='/robots.txt'
+        return httpx.Response(200,text='User-agent: *\nCrawl-delay: 120\n')
+    http=SourceHttp({'source.example.org'},transport=httpx.MockTransport(handler))
+    try:
+        with pytest.raises(SourceError,match='crawl_policy'):http.get(BASE+'/feed')
+    finally:http.close()

@@ -158,10 +158,12 @@ class SourceAdmin(BaseModel):
 @router.patch('/sources/{source_id}')
 def edit_source(source_id: str, value: SourceAdmin, database=Depends(db.session)):
     source = database.get(Source, source_id)
-    if not source or source.dataset != MODE:
+    if not source or source.dataset not in (MODE,'LIVE'):
         fail(404, 'NOT_FOUND', 'Источник не найден.')
-    if value.enabled and source.status != 'fixture':
-        fail(409, 'SOURCE_PENDING', 'Внешний источник нельзя активировать в режиме DEMO.')
+    if value.enabled and source.status!='fixture':
+        if source.status!='verified':fail(409,'SOURCE_PENDING','Сначала подтвердите внешний источник; непроверенный адрес нельзя активировать.')
+        from backend.manual_live import enabled
+        if not enabled(database):fail(409,'PAID_DISABLED','Для активного LIVE-источника сначала настройте ручной сбор. Расписание не включается.')
     source.trust, source.enabled = value.trust, value.enabled
     audit(database, 'source_update')
     database.commit()
