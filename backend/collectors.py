@@ -168,6 +168,9 @@ def collect(job_id, token, payload, checkpoint):
                                    Source.status == 'fixture').order_by(Source.topic)).all()
     checked, saved = checkpoint.get('checked', 0), checkpoint.get('saved', 0)
     completed = set(checkpoint.get('sources', []))
+    found=set(checkpoint.get('found_urls',[]))
+    extra={name:checkpoint.get(name,0) for name in ('sources_checked','sources_failed','rejected')}
+    def counts():return {'checked':checked,'saved':saved,'found':len(found),**extra}
     incomplete = checkpoint.get('incomplete', False)
     with FixtureHttp() as http:
         for source in sources:
@@ -177,9 +180,10 @@ def collect(job_id, token, payload, checkpoint):
                 tick(database, job_id, token, 'collecting')
                 previous = database.get(Coverage, (source.id, start, end))
                 cursor = previous.cursor if previous and previous.reason == 'Достигнут лимит кандидатов.' else 0
+            extra['sources_checked']+=1
             groups = defaultdict(list)
             try:
-                urls = feed_items(http, source.section_url)
+                urls = feed_items(http, source.section_url);found.update(urls)
                 condition, reason = 'success', 'Проверен учебный источник.'
                 with db.Sessions.begin() as database:
                     tick(database, job_id, token, 'verifying')
@@ -188,16 +192,19 @@ def collect(job_id, token, payload, checkpoint):
                         condition, reason = 'partial', 'Достигнут лимит кандидатов.'
                         break
                     with db.Sessions.begin() as database:
-                        tick(database, job_id, token, 'verifying', counts={'checked': checked, 'saved': saved})
+                        tick(database, job_id, token, 'verifying', counts=counts())
                     cursor += 1
                     checked += 1
                     try:
                         item = read_article(http, url, start, end)
                         if item:
                             groups[item['key']].append((source.id, item))
+                        else:extra['rejected']+=1
                     except (httpx.HTTPError, ValueError):
+                        extra['rejected']+=1
                         condition, reason = 'partial', 'Часть страниц недоступна или не содержит подтверждения.'
             except (httpx.HTTPError, ValueError, ElementTree.ParseError):
+                extra['sources_failed']+=1
                 condition, reason = 'failed', 'Учебный канал не прочитан.'
             with db.Sessions.begin() as database:
                 tick(database, job_id, token, 'analyzing')
@@ -212,10 +219,10 @@ def collect(job_id, token, payload, checkpoint):
                     stored.last_success = stored.last_checked
                 completed.add(source.id)
                 incomplete = incomplete or condition != 'success'
-                tick(database, job_id, token, 'persisting', counts={'checked': checked, 'saved': saved},
-                     checkpoint={'sources': sorted(completed), 'checked': checked, 'saved': saved, 'incomplete': incomplete})
+                tick(database, job_id, token, 'persisting', counts=counts(),
+                     checkpoint={'sources': sorted(completed), 'checked': checked, 'saved': saved, 'incomplete': incomplete,'found_urls':sorted(found),**extra})
     status = 'partial' if incomplete or not sources else 'ready'
     with db.Sessions.begin() as database:
         tick(database, job_id, token, 'persisting')
         database.merge(Setting(key='last_refresh', value={'at': datetime.now(timezone.utc).isoformat(), 'status': status}))
-    return status, {'checked': checked, 'saved': saved}
+    return status, {**counts(),'rejection_reasons':([{'reason':'Учебные страницы вне периода, недоступны либо не содержат подтверждённого факта и даты','count':extra['rejected']}] if extra['rejected'] else [])}

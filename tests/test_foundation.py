@@ -48,7 +48,9 @@ def test_fixture_pipeline_versions_coverage_and_idempotence(client, monkeypatch)
     payload = {'date_from': '2026-11-10', 'date_to': '2026-11-16', 'idempotency_key': 'fixture'}
     job_id = client.post('/api/news/refresh', json=payload).json()['job_id']
     job = client.get(f'/api/jobs/{job_id}').json()
-    assert job['status'] == 'partial' and job['counts'] == {'checked': 9, 'saved': 4}
+    assert job['status'] == 'partial' and job['counts']['checked']==9 and job['counts']['saved']==4
+    assert job['counts']['sources_checked']==4 and job['counts']['found']>=9
+    assert job['counts']['rejected']>0 and job['result']['rejection_reasons']
     assert client.post('/api/news/refresh', json=payload).json()['job_id'] == job_id
     assert client.get('/api/coverage').json()['items'][0]['status'] in ('partial', 'success')
     events = client.get('/api/news').json()['items']
