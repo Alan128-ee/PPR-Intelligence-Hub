@@ -196,8 +196,11 @@ def execute(identifier,client=None,source_http=None):
             if final!=url and final in seen:counts['duplicates']+=1;return
             url=final;parsed=urlsplit(url)
             content=fetched.get('content','')
-            if not isinstance(content,str) or not content.strip() or any(x in content.lower() for x in ('captcha','access denied','доступ запрещён')):reject('access_restricted');return
-            day=publication_day(content,fetched.get('html'))
+            # Ограничение доступа уже проверено по заголовку страницы в
+            # read_publication. Слова из служебных скриптов/подвала не должны
+            # отбрасывать публичную статью (так устроены, например, страницы ФАС).
+            if not isinstance(content,str) or not content.strip():reject('empty_content');return
+            day=publication_day(content,fetched.get('html'),source_url=url)
             if not day or not start<=day.isoformat()<=end:
                 reject('date_missing' if not day else 'date_outside_period');return
             fingerprint=hashlib.sha256((url+content).encode()).hexdigest()

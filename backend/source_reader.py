@@ -137,8 +137,11 @@ def read_publication(http,url):
     address,kind,body=http.get(url)
     if kind not in ('text/html','application/xhtml+xml'):raise SourceError('article_format')
     html=BeautifulSoup(body,'html.parser')
-    if any(value in body.lower() for value in ('captcha','access denied','доступ запрещён')):raise SourceError('access_restricted')
-    root=html.find('article') or html.find('main')
+    from backend.source_layout import layout
+    known_root,_=layout(html,address)
+    title_text=html.title.get_text(' ',strip=True).lower() if html.title else ''
+    if any(value in title_text for value in ('captcha','access denied','attention required','проверка безопасности','доступ запрещён')):raise SourceError('access_restricted')
+    root=html.find('article') or known_root or html.find('main')
     if not root:raise SourceError('article_missing')
     title=root.find('h1') or html.find('h1')
     if not title:raise SourceError('title_missing')

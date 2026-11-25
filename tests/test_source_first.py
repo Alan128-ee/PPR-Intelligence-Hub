@@ -10,6 +10,8 @@ from backend.models_jobs import Job
 from backend.models_live import LiveBudget
 from backend.manual_live import execute
 from backend.source_reader import SourceHttp,SourceTransport,SourceError,discover,parse_feed
+from backend.publication import publication_day
+from backend.source_reader import read_publication
 
 BASE='https://source.example.org'
 
@@ -126,4 +128,53 @@ def test_source_crawl_policy_is_respected_without_waiting_minutes():
     http=SourceHttp({'source.example.org'},transport=httpx.MockTransport(handler))
     try:
         with pytest.raises(SourceError,match='crawl_policy'):http.get(BASE+'/feed')
+    finally:http.close()
+
+
+@pytest.mark.parametrize(('url','html','expected'),[
+    ('https://www.cbr.ru/press/event/?id=1',
+     '<meta property="article:modified_time" content="2026-11-24">'
+     '<main id="content"><h1>Событие Банка России</h1>'
+     '<span class="news-info-line_date">18 ноября 2026 года</span><p>Подтвержденный факт.</p></main>',
+     '2026-11-18'),
+    ('https://www.petrolplus.ru/about-company/news/item/',
+     '<main><h1>Новость ППР</h1><div class="news-intro__date">20-11-2026</div>'
+     '<p>Подтвержденный факт.</p></main>',
+     '2026-11-20'),
+    ('https://fas.gov.ru/news/1',
+     '<html><head><title>Новость ФАС</title><script>const captcha=true</script></head>'
+     '<body><div class="page_material_block"><h1>Решение ФАС</h1>'
+     '<div class="date_block_content">25 ноября 2026, 11:00</div>'
+     '<p>Подтвержденный факт антимонопольного органа.</p>'
+     '<div class="material_item_date">24 ноября 2026</div></div></body></html>',
+     '2026-11-25'),
+])
+def test_verified_source_layouts_use_publication_date(url,html,expected):
+    assert publication_day('',html,source_url=url).isoformat()==expected
+
+
+def test_public_article_is_not_blocked_by_captcha_word_in_script():
+    html=('<html><head><title>Открытая новость ФАС</title><script>const captcha=true</script></head>'
+          '<body><div class="page_material_block"><h1>Открытая публикация</h1>'
+          '<div class="date_block_content">25 ноября 2026</div><p>Доступный подтвержденный текст публикации.</p>'
+          '</div></body></html>')
+    def handler(request):
+        if request.url.path=='/robots.txt':return httpx.Response(404)
+        return httpx.Response(200,headers={'Content-Type':'text/html'},text=html)
+    http=SourceHttp({'fas.gov.ru'},transport=httpx.MockTransport(handler))
+    try:
+        value=read_publication(http,'https://fas.gov.ru/news/1')
+        assert value['title']=='Открытая публикация'
+    finally:http.close()
+
+
+def test_real_access_challenge_title_is_still_blocked():
+    html='<html><head><title>Captcha — проверка безопасности</title></head><body><main><h1>Wait</h1><p>Challenge page content.</p></main></body></html>'
+    def handler(request):
+        if request.url.path=='/robots.txt':return httpx.Response(404)
+        return httpx.Response(200,headers={'Content-Type':'text/html'},text=html)
+    http=SourceHttp({'fas.gov.ru'},transport=httpx.MockTransport(handler))
+    try:
+        with pytest.raises(SourceError,match='access_restricted'):
+            read_publication(http,'https://fas.gov.ru/news/1')
     finally:http.close()

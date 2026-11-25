@@ -5,12 +5,12 @@ from datetime import date,datetime
 from bs4 import BeautifulSoup
 
 MONTHS=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря']
-DATE_PATTERN=r'(?:20\d{2}-\d{2}-\d{2}|\d{1,2}[.]\d{2}[.]20\d{2}|\d{1,2}\s+(?:'+'|'.join(MONTHS)+r')\s+20\d{2})'
+DATE_PATTERN=r'(?:20\d{2}-\d{2}-\d{2}|\d{1,2}[.\-]\d{2}[.\-]20\d{2}|\d{1,2}\s+(?:'+'|'.join(MONTHS)+r')\s+20\d{2})'
 
 def parse(value):
     if not isinstance(value,str):return None
     value=value.strip()
-    for pattern in [r'^(20\d{2})-(\d{2})-(\d{2})(?=$|[T\s])',r'^(\d{1,2})[.](\d{2})[.](20\d{2})(?=$|\s)',r'^(\d{1,2})\s+('+'|'.join(MONTHS)+r')\s+(20\d{2})(?=$|\s)']:
+    for pattern in [r'^(20\d{2})-(\d{2})-(\d{2})(?=$|[T\s])',r'^(\d{1,2})[.\-](\d{2})[.\-](20\d{2})(?=$|[\s,])',r'^(\d{1,2})\s+('+'|'.join(MONTHS)+r')\s+(20\d{2})(?=$|[\s,])']:
         match=re.search(pattern,value.lower(),re.I)
         if match:
             try:
@@ -23,7 +23,7 @@ def parse(value):
     return None
 
 
-def publication_day(content,raw_html=None):
+def publication_day(content,raw_html=None,source_url=None):
     if not isinstance(content,str):return None
     soup=BeautifulSoup((raw_html if isinstance(raw_html,str) else content)[:262144],'html.parser')
     dates=[]
@@ -42,6 +42,8 @@ def publication_day(content,raw_html=None):
     for script in soup.find_all('script',attrs={'type':'application/ld+json'}):
         try:walk(json.loads(script.string or ''))
         except (ValueError,TypeError,RecursionError):pass
+    from backend.source_layout import layout
+    _,visible_dates=layout(soup,source_url);dates.extend(visible_dates)
     if dates:
         parsed=[parse(v) for v in dates]
         return parsed[0] if parsed[0] is not None and all(v==parsed[0] for v in parsed) else None
