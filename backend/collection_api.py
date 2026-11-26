@@ -104,7 +104,7 @@ def refresh(value: Refresh, request: Request):
         from backend.manual_live import enqueue_manual
         check_origin(request)
         if not value.confirm_paid:fail(409,'PAID_CONFIRMATION','Подтвердите платный ручной сбор.')
-        return {'job_id':enqueue_manual(start,end),'mode':'LIVE','paid':True}
+        return {'job_id':enqueue_manual(start,end,idempotency_key=value.idempotency_key),'mode':'LIVE','paid':True}
     job = enqueue('refresh', value.idempotency_key, {'date_from': start.isoformat(), 'date_to': end.isoformat()})
     if job.status not in TERMINAL:
         dispatch(job.id)

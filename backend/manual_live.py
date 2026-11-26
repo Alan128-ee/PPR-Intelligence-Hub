@@ -37,11 +37,13 @@ def recovery_state(job):
         'reason':'Период или позиции старой задачи не сохранены; нужен новый подтверждённый ручной запуск.' if interrupted and not valid else ''}
 
 
-def enqueue_manual(start,end,replace_job_id=None):
+def enqueue_manual(start,end,replace_job_id=None,idempotency_key=None):
     from backend.jobs import job_record
     if not REDIS_URL:fail(503,'QUEUE_UNAVAILABLE','Для платного сбора необходима очередь Redis и ручной worker.')
-    key=f'manual:{today()}:{start}:{end}'
-    if replace_job_id:key+=':restart:'+replace_job_id
+    token=idempotency_key or ('restart:'+replace_job_id if replace_job_id else str(uuid4()))
+    if not isinstance(token,str) or not 1<=len(token)<=128:
+        fail(422,'INVALID_IDEMPOTENCY_KEY','Неверный идентификатор запуска.')
+    key=f'manual:{today()}:{start}:{end}:'+hashlib.sha256(token.encode()).hexdigest()[:24]
     with db.Sessions.begin() as d:
         budget=lock_budget(d)
         if not enabled(d):fail(409,'PAID_DISABLED','Ручной платный сбор пока не подключён или общий лимит исчерпан.')
@@ -445,4 +447,4 @@ def restart_manual(identifier):
             start,end=date.fromisoformat(parts[2]),date.fromisoformat(parts[3])
             if start>end or end>today():raise ValueError
         except (ValueError,IndexError):fail(409,'PERIOD_LOST','Период старой задачи неизвестен. Выберите даты и подтвердите новый запуск на главной.')
-    return enqueue_manual(start,end,replace_job_id=identifier)
+    return enqueue_manual(start,end,replace_job_id=identifier,idempotency_key='restart:'+identifier)

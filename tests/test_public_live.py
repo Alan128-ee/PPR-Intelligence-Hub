@@ -41,15 +41,15 @@ def test_live_projection_routes_search_export_without_demo_mix(client,monkeypatc
 def test_manual_launch_confirmation_origin_and_demoperiod(client,monkeypatch):
     from backend import collection_api,manual_live
     launches=[]
-    monkeypatch.setattr(manual_live,'enqueue_manual',lambda a,b:launches.append((a,b)) or 'fixture-paid-job')
-    body={'mode':'LIVE','date_from':'2026-11-12','date_to':'2026-11-12'}
+    monkeypatch.setattr(manual_live,'enqueue_manual',lambda a,b,idempotency_key=None:launches.append((a,b,idempotency_key)) or 'fixture-paid-job')
+    body={'mode':'LIVE','date_from':'2026-11-12','date_to':'2026-11-12','idempotency_key':'click-1'}
     assert client.post('/api/news/refresh',json=body).status_code==403
     headers={'Origin':'http://127.0.0.1:3000'}
     assert client.post('/api/news/refresh',json=body,headers=headers).status_code==409
     assert not launches
     response=client.post('/api/news/refresh',json={**body,'confirm_paid':True},headers=headers)
     assert response.status_code==202 and response.json()['paid'] is True
-    assert launches==[(date(2026,11,12),date(2026,11,12))]
+    assert launches==[(date(2026,11,12),date(2026,11,12),'click-1')]
     assert client.post('/api/news/refresh',json={**body,'date_to':'2026-11-01','confirm_paid':True},headers=headers).status_code==422
 
 
@@ -183,9 +183,6 @@ def test_legacy_restart_is_manual_idempotent_and_keeps_unknown_reserve(client,mo
     assert client.post('/api/jobs/legacy/resume',json={'confirm_paid':True},headers=headers).status_code==409
     assert client.post('/api/jobs/legacy/restart',json={}).status_code==403
     assert client.post('/api/jobs/legacy/restart',json={},headers=headers).status_code==409
-    old_response=client.post('/api/news/refresh',json={'mode':'LIVE','confirm_paid':True,'date_from':'2026-11-18','date_to':'2026-11-18'},headers=headers)
-    assert old_response.json()['job_id']=='legacy'
-    assert not dispatched
     response=client.post('/api/jobs/legacy/restart',json={'confirm_paid':True},headers=headers)
     assert response.status_code==202
     repeated=client.post('/api/jobs/legacy/restart',json={'confirm_paid':True},headers=headers)
@@ -194,6 +191,28 @@ def test_legacy_restart_is_manual_idempotent_and_keeps_unknown_reserve(client,mo
         assert d.get(LiveCall,'old-unknown').status=='uncertain'
         assert d.get(LiveBudget,1).charged_micro==750
         assert d.get(Job,response.json()['job_id']).payload=={'date_from':'2026-11-18','date_to':'2026-11-18'}
+
+
+def test_new_full_refresh_click_creates_new_job_but_same_request_is_idempotent(client,monkeypatch):
+    from backend import manual_live,workers
+    from backend.models_jobs import Job
+    monkeypatch.setattr(manual_live,'REDIS_URL','redis://fixture')
+    dispatched=[]
+    monkeypatch.setattr(workers.manual_refresh,'apply_async',lambda **kw:dispatched.append(kw))
+    with db.Sessions.begin() as d:
+        d.add(Setting(key='manual_paid_enabled',value={'enabled':True}))
+        d.add(Setting(key='provider:deepseek',value={'encrypted_secret':'fixture'}))
+    headers={'Origin':'http://127.0.0.1:3000'}
+    common={'mode':'LIVE','confirm_paid':True,'date_from':'2026-11-18','date_to':'2026-11-18'}
+    first=client.post('/api/news/refresh',json={**common,'idempotency_key':'button-click-1'},headers=headers)
+    repeated=client.post('/api/news/refresh',json={**common,'idempotency_key':'button-click-1'},headers=headers)
+    assert first.status_code==202 and repeated.json()['job_id']==first.json()['job_id']
+    assert len(dispatched)==1
+    with db.Sessions.begin() as d:
+        old=d.get(Job,first.json()['job_id']);old.status=old.stage='partial';old.created-=31
+    second=client.post('/api/news/refresh',json={**common,'idempotency_key':'button-click-2'},headers=headers)
+    assert second.status_code==202 and second.json()['job_id']!=first.json()['job_id']
+    assert len(dispatched)==2
 
 
 def test_atomic_saved_checkpoint_survives_projection_failure(client,monkeypatch):
