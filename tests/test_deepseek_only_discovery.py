@@ -6,7 +6,7 @@ from backend import db
 from backend.manual_live import execute
 from backend.models import Setting
 from backend.models_jobs import Job
-from backend.live_pilot import PilotDenied, UncertainCall, diagnostics, reservation
+from backend.live_pilot import PilotDenied, UncertainCall, WEB_TOOL_RESERVE_MICRO, diagnostics, reservation
 
 
 def prepare_job(identifier='deepseek-only'):
@@ -82,7 +82,8 @@ def test_web_tool_payload_is_budgeted_and_strictly_limited():
         'max_tokens':1200,'thinking':{'type':'disabled'},
         'tools':[{'type':'deepseek_web_search'},{'type':'deepseek_read_url'}],
         'tool_choice':'auto','safety_check':{'level':'high'},'stream':False}
-    assert 0 < reservation('/chat/completions',payload) < 500_000
+    assert reservation('/chat/completions',payload)==WEB_TOOL_RESERVE_MICRO
+    assert WEB_TOOL_RESERVE_MICRO < 500_000
     with pytest.raises(PilotDenied):
         reservation('/chat/completions',{**payload,'tools':[{'type':'web_search'}]})
 

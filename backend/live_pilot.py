@@ -18,6 +18,7 @@ from backend.models_live import LiveBudget, LiveCall
 
 LIMIT_MICRO = 50_000
 MANUAL_RUN_LIMIT_MICRO = 500_000
+WEB_TOOL_RESERVE_MICRO = 50_000
 PRICING_DATE = '2026-11-20'
 MODELS = {'deepseek-flash': (0.3, 1.2), 'deepseek-v4-pro': (1.32, 3.96)}
 SOURCE_HOSTS = {'www.cbr.ru', 'cbr.ru', 'kartline.ru', 'rosstat.gov.ru', 'www.petrolplus.ru', 'petrolplus.ru', 'cardex.ru', 'masters.ru'}
@@ -104,8 +105,11 @@ def reservation(path, payload):
     if type(maximum) is not int or not 1 <= maximum <= 1500 or payload.get('thinking') != {'type':'disabled'} or payload.get('stream') is not False:
         raise PilotDenied('Нужен ограниченный ответ без thinking/stream.')
     inp, out = MODELS[payload['model']]
-    # Консервативная оценка: каждый байт JSON как входной токен + запас framing.
-    return math.ceil((len(raw)+2048)*inp + maximum*out)
+    # Серверный веб-поиск добавляет контекст, которого нет в исходном JSON.
+    # Резерв $0.05 покрывает полный контекст модели и остаётся внутри лимита
+    # $0.50 на ручной запуск; после ответа списывается только проверяемый usage.
+    estimate=math.ceil((len(raw)+2048)*inp + maximum*out)
+    return max(estimate,WEB_TOOL_RESERVE_MICRO) if web_tools is not None else estimate
 
 
 def validate_target(path,payload,source_hosts=None):
@@ -200,7 +204,10 @@ class PilotClient:
                 if type(prompt) is not int or type(completion) is not int or prompt<0 or completion<0:
                     raise PilotDenied('Нет проверяемого usage; резерв сохранён.')
                 charge=math.ceil(prompt*inp+completion*out)
-                if charge>reserve: raise PilotDenied('Usage превышает резерв; дальнейшие запросы запрещены.')
+                if charge>reserve:
+                    raise PilotDenied('Usage превышает резерв; дальнейшие запросы запрещены. '
+                        f'prompt_tokens={prompt}; completion_tokens={completion}; '
+                        f'reserve_micro={reserve}; observed_micro={charge}.')
             with db.Sessions.begin() as database:
                 budget=lock_budget(database); call=database.get(LiveCall,identifier)
                 budget.charged_micro-=reserve-charge
