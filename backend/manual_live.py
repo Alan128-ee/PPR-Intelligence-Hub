@@ -1,5 +1,5 @@
 """Только подтверждённый ручной сбор. Одна очередь, общий несбрасываемый бюджет."""
-import hashlib,json,re
+import hashlib,json,re,traceback
 from datetime import date,datetime,timedelta,timezone
 from time import time
 from uuid import uuid4,uuid5,NAMESPACE_URL
@@ -362,7 +362,10 @@ def execute(identifier,client=None,source_http=None):
             # секреты/заголовки и длинные ответы провайдера в карточку не попадают.
             detail=re.sub(r'(?i)(bearer\s+|api[_-]?key[=:]\s*)\S+',r'\1[скрыто]',str(error))
             detail=re.sub(r'(?i)sk-[A-Za-z0-9_-]{12,}','[скрыто]',detail)[:240]
-            errors.append('LOCAL_PIPELINE_ERROR: '+type(error).__name__+((': '+detail) if detail else ''))
+            frames=[f'{frame.name}:{frame.lineno}' for frame in traceback.extract_tb(error.__traceback__)
+                if '/backend/' in frame.filename.replace('\\','/')][-3:]
+            location=(' ['+' > '.join(frames)+']') if frames else ''
+            errors.append('LOCAL_PIPELINE_ERROR: '+type(error).__name__+((': '+detail) if detail else '')+location)
     finally:
         if started:
             if http is not None and hasattr(http,'close') and source_http is None:http.close()
