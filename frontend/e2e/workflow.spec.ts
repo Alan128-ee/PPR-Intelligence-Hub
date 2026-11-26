@@ -10,7 +10,7 @@ test('сбор, поиск, архив и оба формата выпуска',
     return route.abort();
   });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Обновить учебные новости' }).click();
+  await page.getByRole('button', { name: 'Полное обновление' }).click();
   await expect(page.getByText('Готово частично', { exact: true })).toBeVisible({ timeout: 10000 });
   await page.goto('/search');
   await page.getByRole('searchbox', { name: 'Запрос' }).fill('стоимость топлива');

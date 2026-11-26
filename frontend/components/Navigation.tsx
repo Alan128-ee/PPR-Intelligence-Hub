@@ -7,7 +7,7 @@ function Menu() { return links.map(([path, label]) => <Link key={path} href={pat
 
 export function Navigation() {
   return <><a className="skip" href="#main">К содержанию</a><header className="site-header"><div className="shell">
-    <Link className="wordmark" href="/">ППР Intelligence Hub</Link><nav aria-label="Основное меню" className="wide-menu"><Menu /></nav>
+    <Link className="wordmark" href="/"><span className="wordmark-symbol" aria-hidden="true"/><strong>ППР</strong><span>Intelligence Hub</span></Link><nav aria-label="Основное меню" className="wide-menu"><Menu /></nav>
     <details className="compact-menu"><summary>Меню</summary><nav aria-label="Основное меню"><Menu /></nav></details>
   </div></header></>;
 }
