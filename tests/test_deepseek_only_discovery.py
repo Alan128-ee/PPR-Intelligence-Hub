@@ -104,6 +104,24 @@ def test_cached_uncertain_web_round_is_skipped_without_repeat(client):
     assert fake.web_rounds==2
 
 
+def test_fresh_uncertain_web_round_is_checkpointed_before_stopping(client):
+    prepare_job();fake=DeepSeekWebFake()
+    class FreshUncertainClient:
+        source_hosts=set()
+        def allow_source_host(self,host):fake.allow_source_host(host)
+        def request(self,path,payload):
+            if path=='/chat/completions' and payload.get('tools'):
+                raise UncertainCall('fixture uncertain',cached=False)
+            return fake.request(path,payload)
+    execute('deepseek-only',client=FreshUncertainClient())
+    with db.Sessions() as session:
+        job=session.get(Job,'deepseek-only')
+        assert job.status=='partial'
+        assert job.checkpoint['search_state']['web_rounds_completed']==1
+        assert job.counts['uncertain']==1
+        assert job.result['stop_reason']=='provider_error'
+
+
 def test_provider_diagnostic_keeps_safe_reason_without_secret():
     value=diagnostics(PilotDenied('No usage; api_key=sk-fixture-secret-value'),'/chat/completions',200,1)
     assert value['detail']=='No usage; api_key=[скрыто]'

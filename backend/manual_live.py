@@ -168,10 +168,10 @@ def execute(identifier,client=None,source_http=None):
                 if cancelled() or counts['saved']>=30:return
                 try:round_result=discover_with_web_tools(client,start,end,catalog,list(unverified.values()),round_number,list(searched))
                 except UncertainCall as error:
-                    if not error.cached:raise
                     counts['uncertain']=counts.get('uncertain',0)+1
                     search_state['web_rounds_completed']=round_number
                     progress('collecting')
+                    if not error.cached:raise
                     continue
                 except PilotDenied:raise
                 except (ValueError,KeyError,TypeError,IndexError):
