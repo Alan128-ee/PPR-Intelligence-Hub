@@ -14,8 +14,23 @@ from backend.live_pilot import PilotClient,PilotDenied,lock_budget,MANUAL_RUN_LI
 from backend.shared import fail
 
 MIN_CONFIRMED_PUBLICATIONS=5
-MAX_WEB_ROUNDS=6
-MAX_SEARCH_QUERIES=24
+TARGET_CONFIRMED_PUBLICATIONS=15
+MAX_PUBLICATIONS=30
+MAX_WEB_ROUNDS=8
+MAX_SEARCH_QUERIES=32
+
+RUSSIAN_MARKET_MARKERS=(
+    'росси', 'russia', 'russian', 'rusia', 'ппр', 'petrol plus',
+    'передовые платежные решения', 'рубл', 'росстат', 'минэнерго',
+    'банк россии', 'фас россии', 'роснефт', 'газпром нефть')
+
+
+def russian_market_evidence(host,content):
+    """Иностранный домен принимается лишь с явной связью с российским рынком."""
+    host=(host or '').lower().rstrip('.')
+    if host.endswith(('.ru','.su','.рф')):return 'russian_domain'
+    normalized=' '.join(str(content or '').lower().split())
+    return next((marker for marker in RUSSIAN_MARKET_MARKERS if marker in normalized),None)
 
 
 def enabled(d):
@@ -144,6 +159,11 @@ def execute(identifier,client=None,source_http=None):
             unverified.setdefault(address,{'url':address,'title':'','reason':'provider_fetch_error','source_id':None})
         counts['unverified']=len(unverified)
         counts.setdefault('sources_checked',0);counts.setdefault('sources_failed',0);counts['catalog_sources']=len(sources)
+        confirmed_by_topic={topic:0 for topic in TOPICS}
+        for topic in TOPICS:
+            value=counts.get('saved_'+topic,0)
+            if type(value) is int and value>=0:confirmed_by_topic[topic]=value
+            counts['saved_'+topic]=confirmed_by_topic[topic]
         def reject(reason):
             counts['rejected']+=1;rejections[reason]=rejections.get(reason,0)+1
         search_state=dict(saved_checkpoint.get('search_state',{'in_round':0,'new_urls':0,'stale_rounds':0}))
@@ -176,10 +196,11 @@ def execute(identifier,client=None,source_http=None):
                 for source in sources if urlsplit(source.section_url).hostname and 'fixture.ppr.invalid' not in source.section_url]
             first_round=int(search_state.get('web_rounds_completed',0))+1
             for round_number in range(first_round,MAX_WEB_ROUNDS+1):
-                if cancelled() or counts['saved']>=MIN_CONFIRMED_PUBLICATIONS:return
+                if cancelled() or counts['saved']>=TARGET_CONFIRMED_PUBLICATIONS:return
                 found_before=len(found)
                 unresolved_before=bool(unverified)
-                try:round_result=discover_with_web_tools(client,start,end,catalog,list(unverified.values()),round_number,sorted(searched))
+                try:round_result=discover_with_web_tools(client,start,end,catalog,list(unverified.values()),round_number,
+                    sorted(searched),dict(confirmed_by_topic))
                 except UncertainCall as error:
                     counts['uncertain']=counts.get('uncertain',0)+1
                     search_state['web_rounds_completed']=round_number
@@ -205,7 +226,7 @@ def execute(identifier,client=None,source_http=None):
                     if not isinstance(found_entries,list):raise PilotDenied('PROVIDER_SCHEMA: выдача поиска не является списком.')
                     entries.extend(item for item in found_entries[:5] if isinstance(item,dict))
                 for entry in entries:
-                    if cancelled() or counts['saved']>=MIN_CONFIRMED_PUBLICATIONS:return
+                    if cancelled() or counts['saved']>=TARGET_CONFIRMED_PUBLICATIONS:return
                     address=canonical(entry.get('url',''))
                     if not address:continue
                     try:approved=approve_host(address)
@@ -235,7 +256,7 @@ def execute(identifier,client=None,source_http=None):
                 if item[1] not in {query for _,query in queries}:queries.append(item)
                 if len(queries)>=9:break
             for topic,query in queries:
-                if cancelled() or counts['saved']>=30:return
+                if cancelled() or counts['saved']>=MAX_PUBLICATIONS:return
                 try:result=client.request('/v1/tools/search',{'query':query,'count':5,'need_content':False})
                 except UncertainCall as error:
                     if not error.cached:raise
@@ -260,7 +281,7 @@ def execute(identifier,client=None,source_http=None):
                         search_state['in_round']=search_state['new_urls']=0
                 progress('collecting')
                 for entry in entries:
-                    if cancelled() or counts['saved']>=30:return
+                    if cancelled() or counts['saved']>=MAX_PUBLICATIONS:return
                     if canonical(entry.get('url','')) not in completed:yield entry
                     else:counts['duplicates']+=1
             search_stop='search_exhausted'
@@ -269,7 +290,7 @@ def execute(identifier,client=None,source_http=None):
                 yield from deepseek_candidates();return
             # Все активные проверенные источники обходятся раньше платного поиска.
             for source in sources:
-                if cancelled() or counts['saved']>=30:return
+                if cancelled() or counts['saved']>=MAX_PUBLICATIONS:return
                 state=source_state.get(source.id)
                 if state and state.get('complete'):continue
                 if state is None:
@@ -282,14 +303,14 @@ def execute(identifier,client=None,source_http=None):
                         progress('collecting');continue
                     source_state[source.id]={'complete':False,'urls':urls}
                 for value in source_state[source.id]['urls']:
-                    if cancelled() or counts['saved']>=30:return
+                    if cancelled() or counts['saved']>=MAX_PUBLICATIONS:return
                     address=canonical(value)
                     if address and address not in found:found.add(address);counts['found']+=1
                     progress('collecting')
                     if address in completed:counts['duplicates']+=1;continue
                     yield {'url':value,'source_id':source.id,'feed_date':http.feed_dates.get(value)}
                 source_state[source.id]['complete']=True;progress('collecting')
-            if counts['saved']<30 and not cancelled():
+            if counts['saved']<MAX_PUBLICATIONS and not cancelled():
                 yield from search_candidates()
         def process(entry):
             url=canonical(entry.get('url',''))
@@ -329,6 +350,9 @@ def execute(identifier,client=None,source_http=None):
             # read_publication. Слова из служебных скриптов/подвала не должны
             # отбрасывать публичную статью (так устроены, например, страницы ФАС).
             if not isinstance(content,str) or not content.strip():hold(entry,'empty_content',url);return
+            market_evidence=russian_market_evidence(parsed.hostname,content)
+            if not market_evidence:
+                reject('foreign_market_relevance_missing');return
             day=fetched.get('day') or publication_day(content,fetched.get('html'),source_url=url)
             if not deepseek_only and not day and entry.get('feed_date'):
                 try:day=date.fromisoformat(entry['feed_date'])
@@ -373,6 +397,8 @@ def execute(identifier,client=None,source_http=None):
                 values=[v for v in values if v['id']!=event['id']];values.append(event)
                 d.merge(Setting(key='live_pilot_news',value={'items':values,'coverage':'Ручной ограниченный сбор; отсутствие данных не означает отсутствие событий.'}))
                 counts['saved']+=1;completed.add(url);seen.add(url)
+                confirmed_by_topic[actual_topic]+=1;counts['saved_'+actual_topic]=confirmed_by_topic[actual_topic]
+                topics_checked.add(actual_topic);counts['topics']=len(topics_checked)
                 unverified.pop(url,None);counts['unverified']=len(unverified)
                 j=d.get(Job,identifier);j.checkpoint=checkpoint(j.checkpoint);j.counts=dict(counts)
             with db.Sessions.begin() as d:dataset(d)
@@ -385,7 +411,7 @@ def execute(identifier,client=None,source_http=None):
             address=canonical(entry.get('url',''))
             if address:completed.add(address);seen.add(address)
             progress('persisting')
-        stop_reason='target_reached' if counts['saved']>=MIN_CONFIRMED_PUBLICATIONS else 'cancelled' if cancelled() else 'minimum_not_reached' if counts['saved']<MIN_CONFIRMED_PUBLICATIONS else search_stop or 'sources_exhausted'
+        stop_reason='target_reached' if counts['saved']>=TARGET_CONFIRMED_PUBLICATIONS else 'cancelled' if cancelled() else 'minimum_not_reached' if counts['saved']<MIN_CONFIRMED_PUBLICATIONS else search_stop or 'sources_exhausted'
     except Exception as error:
         stop_reason='budget_exhausted' if isinstance(error,PilotDenied) and 'Жёсткий лимит' in str(error) else 'provider_error'
         if isinstance(error,PilotDenied):
@@ -405,10 +431,10 @@ def execute(identifier,client=None,source_http=None):
             with db.Sessions.begin() as d:
                 budget=lock_budget(d);budget.sealed=True;j=d.get(Job,identifier)
                 j.status=j.stage='cancelled' if j.cancellation_requested else 'partial';j.counts=counts;j.errors=errors
-                reasons={'date_missing':'Дата публикации не подтверждена','fetch_date':'DeepSeek Fetch получил страницу, но дата не подтверждена','fetch_date_conflict':'Дата DeepSeek и дата текста страницы противоречат друг другу','provider_fetch_error':'DeepSeek Fetch временно недоступен; требуется альтернативный источник','analysis_provider_error':'Анализ DeepSeek временно недоступен; публикация не подтверждена','fetch_content':'DeepSeek Fetch не вернул проверяемый текст страницы','fetch_schema':'Ответ DeepSeek Fetch не соответствует схеме','date_outside_period':'Дата вне выбранного периода','analysis_invalid':'Схема, тема, ссылка или цитата анализа не прошла проверку','unsafe_url':'Небезопасный URL','unapproved_host':'Домен не разрешён','article_missing':'На странице не найден материал статьи','title_missing':'Не подтверждён заголовок','article_format':'Неподдерживаемый формат страницы','robots_denied':'Чтение запрещено robots.txt','access_restricted':'Доступ ограничен источником','empty_content':'Нет текста публикации','timeout':'Таймаут страницы','network':'Страница недоступна','unsafe_dns':'Небезопасный DNS-адрес','encoding':'Кодировка источника не подтверждена','crawl_policy':'Источник требует слишком редких запросов для текущего запуска'}
+                reasons={'date_missing':'Дата публикации не подтверждена','fetch_date':'DeepSeek Fetch получил страницу, но дата не подтверждена','fetch_date_conflict':'Дата DeepSeek и дата текста страницы противоречат друг другу','provider_fetch_error':'DeepSeek Fetch временно недоступен; требуется альтернативный источник','analysis_provider_error':'Анализ DeepSeek временно недоступен; публикация не подтверждена','fetch_content':'DeepSeek Fetch не вернул проверяемый текст страницы','fetch_schema':'Ответ DeepSeek Fetch не соответствует схеме','date_outside_period':'Дата вне выбранного периода','analysis_invalid':'Схема, тема, ссылка или цитата анализа не прошла проверку','foreign_market_relevance_missing':'Иностранная публикация не содержит проверяемой связи с российским рынком или бизнесом ППР','unsafe_url':'Небезопасный URL','unapproved_host':'Домен не разрешён','article_missing':'На странице не найден материал статьи','title_missing':'Не подтверждён заголовок','article_format':'Неподдерживаемый формат страницы','robots_denied':'Чтение запрещено robots.txt','access_restricted':'Доступ ограничен источником','empty_content':'Нет текста публикации','timeout':'Таймаут страницы','network':'Страница недоступна','unsafe_dns':'Небезопасный DNS-адрес','encoding':'Кодировка источника не подтверждена','crawl_policy':'Источник требует слишком редких запросов для текущего запуска'}
                 def explain(key):return reasons.get(key,'Источник ответил HTTP '+key[5:] if key.startswith('http_') else 'Ошибка чтения источника: '+key)
                 pending=[{**item,'reason':explain(item['reason'])} for item in unverified.values()]
-                j.result={'mode':'LIVE','discovery_mode':'deepseek_web_only' if source_http is None else 'fixture_legacy','rejection_reasons':[{'reason':explain(key),'count':value} for key,value in sorted(rejections.items())],'unverified_candidates':pending,'source_failures':[{'source_id':key,'reason':explain(value.get('error'))} for key,value in source_state.items() if value.get('error')],'topics_checked':counts['topics'],'warnings':(['Запросы с неизвестным исходом пропущены без повторной оплаты: '+str(counts.get('uncertain',0))] if counts.get('uncertain',0) else []),'stop_reason':stop_reason,'stop_message':{'target_reached':'Подтверждено не менее пяти уникальных публикаций.','search_exhausted':'DeepSeek исчерпал ограниченный план уникальных запросов; новых подтверждённых URL больше не найдено.','minimum_not_reached':'После ограниченного поиска подтверждено меньше пяти публикаций; непроверенные кандидаты сохранены отдельно.','sources_exhausted':'Исчерпан ограниченный план поиска; полнота интернета не гарантируется.','cancelled':'Сбор отменён или доступ отозван.','budget_exhausted':'Остатка бюджета $0.50 недостаточно для следующего запроса.','provider_error':'Сбор остановлен из-за ошибки провайдера; результаты сохранены.'}[stop_reason],'budget_usd':0.50,'spent_usd':max(0,budget.charged_micro-j.checkpoint.get('budget_start_micro',0))/1000000};j.payload={'date_from':start,'date_to':end};j.updated=time();j.lease_until=None
+                j.result={'mode':'LIVE','discovery_mode':'deepseek_web_only' if source_http is None else 'fixture_legacy','rejection_reasons':[{'reason':explain(key),'count':value} for key,value in sorted(rejections.items())],'unverified_candidates':pending,'source_failures':[{'source_id':key,'reason':explain(value.get('error'))} for key,value in source_state.items() if value.get('error')],'topics_checked':counts['topics'],'warnings':(['Запросы с неизвестным исходом пропущены без повторной оплаты: '+str(counts.get('uncertain',0))] if counts.get('uncertain',0) else []),'stop_reason':stop_reason,'stop_message':{'target_reached':'Подтверждено 15 уникальных публикаций — целевой объём запуска достигнут.','search_exhausted':'DeepSeek исчерпал полезные уникальные направления; поиск завершён без новых подтверждённых URL.','minimum_not_reached':'После ограниченного поиска подтверждено меньше пяти публикаций; непроверенные кандидаты сохранены отдельно.','sources_exhausted':'Исчерпан ограниченный план поиска; полнота интернета не гарантируется.','cancelled':'Сбор отменён или доступ отозван.','budget_exhausted':'Остатка бюджета $0.50 недостаточно для следующего запроса.','provider_error':'Сбор остановлен из-за ошибки провайдера; результаты сохранены.'}[stop_reason],'budget_usd':0.50,'spent_usd':max(0,budget.charged_micro-j.checkpoint.get('budget_start_micro',0))/1000000};j.payload={'date_from':start,'date_to':end};j.updated=time();j.lease_until=None
                 previous_pending=d.get(Setting,'live_unverified_candidates');items=list(previous_pending.value.get('items',[])) if previous_pending else []
                 known={item.get('url'):item for item in items if isinstance(item,dict) and item.get('url')}
                 for item in pending:known[item['url']]={**item,'job_id':identifier,'date_from':start,'date_to':end,'status':'unverified'}

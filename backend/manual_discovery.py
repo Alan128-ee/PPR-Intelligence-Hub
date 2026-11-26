@@ -6,26 +6,33 @@ from backend.live_batch import chat_payload
 from backend.publication import parse, publication_day
 
 
-def discover_with_web_tools(client, start, end, catalog, unresolved, round_number, previous_queries):
+def discover_with_web_tools(client, start, end, catalog, unresolved, round_number, previous_queries,
+        confirmed_by_topic=None):
     """Один ограниченный раунд, в котором DeepSeek сам ищет и открывает страницы."""
     task = json.dumps({
-        'schema_version': 'deepseek-web-discovery-v1',
+        'schema_version': 'deepseek-web-discovery-v2',
         'period': {'from': start, 'to': end},
         'round': round_number,
         'minimum_confirmed_goal': 5,
+        'target_confirmed_goal': 15,
         'maximum_publications': 30,
+        'confirmed_by_topic': confirmed_by_topic or {topic: 0 for topic in TOPICS},
         'catalog_orientation': catalog[:24],
-        'previous_queries': previous_queries[-9:],
+        'previous_queries': previous_queries[-32:],
         'unresolved_candidates': [
             {'url': item.get('url'), 'title': item.get('title'), 'reason': item.get('reason')}
             for item in unresolved[:12]
         ],
         'instructions': (
-            'Самостоятельно используй веб-поиск DeepSeek. Ищи новые публикации по ППР, топливному рынку, '
-            'конкурентам и законодательству за указанный период. Формируй новые запросы, не повторяй previous_queries, '
+            'Самостоятельно используй веб-поиск DeepSeek. Приоритет — российский рынок: российские СМИ, '
+            'официальные государственные источники, конкуренты ППР и отраслевые публикации. Формируй преимущественно '
+            'русскоязычные запросы по ППР, топливному рынку, конкурентам и законодательству за период; не повторяй previous_queries. '
+            'Сначала восполняй темы с минимальным значением confirmed_by_topic. Иностранный источник используй только, когда публикация '
+            'явно и проверяемо относится к российскому рынку, российским компаниям или бизнесу ППР; полезные международные материалы с такой связью не исключай. '
             'открывай релевантные страницы. Для каждого unresolved_candidates найди альтернативную публикацию '
             'о том же событии на другом публичном домене с проверяемой датой; не возвращай исходный URL как замену. '
-            'Продолжай искать новые уникальные ссылки, пока не наберётся минимум пять подтверждаемых публикаций. '
+            'Пять подтверждённых публикаций — только минимальная приемлемость, не условие остановки. После пяти '
+            'продолжай искать новые уникальные публикации до цели 15, особенно по недопокрытым темам. '
             'Не придумывай ссылки, даты и факты. Каталог — ориентир, а не ограничение.'),
     }, ensure_ascii=False)
     payload = {

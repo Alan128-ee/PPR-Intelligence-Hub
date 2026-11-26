@@ -3,7 +3,7 @@ from time import time
 import pytest
 
 from backend import db
-from backend.manual_live import execute
+from backend.manual_live import execute, russian_market_evidence
 from backend.manual_discovery import fetch_publication
 from backend.models import Setting
 from backend.models_jobs import Job
@@ -22,20 +22,20 @@ def prepare_job(identifier='deepseek-only'):
 class DeepSeekWebFake:
     def __init__(self,dated=True):
         self.dated=dated;self.web_rounds=0;self.searches=[];self.fetches=[];self.analyses=0
-        self.allowed=[];self.catalog=[]
+        self.allowed=[];self.catalog=[];self.tasks=[]
     def allow_source_host(self,host):self.allowed.append(host)
     def request(self,path,payload):
         if path=='/v1/tools/search':
             self.searches.append(payload['query']);return {'results':[]}
         if path=='/v1/tools/fetch':
             self.fetches.append(payload['url']);number=payload['url'].rsplit('/',1)[-1]
-            return {'title':'Fixture '+number,'content':'# Fixture '+number+'\n\nFixture publication '+number+'.'}
+            return {'title':'Fixture '+number,'content':'# Fixture '+number+'\n\nНовость российского рынка.\n\nFixture publication '+number+'.'}
         assert path=='/chat/completions'
         if payload.get('tools'):
             self.web_rounds+=1
-            task=json.loads(payload['messages'][0]['content']);self.catalog=task['catalog_orientation']
+            task=json.loads(payload['messages'][0]['content']);self.catalog=task['catalog_orientation'];self.tasks.append(task)
             number=self.web_rounds
-            amount=2 if number<3 else 1 if number<5 else 0
+            amount=3 if number<=6 else 0
             sources=[{'type':'url','url':f'https://news{number}.example.org/item/{number}-{index}',
                 'title':f'Fixture {number}-{index}','snippet':'Проверяемый материал',
                 'published_at':'2026-11-18T10:00:00+03:00' if self.dated else None} for index in range(amount)]
@@ -58,13 +58,20 @@ def test_live_discovery_uses_only_deepseek_web_search_and_fetch(client,monkeypat
     with db.Sessions() as session:
         job=session.get(Job,'deepseek-only')
         assert job.result['discovery_mode']=='deepseek_web_only'
-        assert job.counts['web_rounds']==3 and job.counts['searches']==3
-        assert job.counts['saved']==5 and job.counts['unverified']==0
+        assert job.counts['web_rounds']==5 and job.counts['searches']==5
+        assert job.counts['saved']==15 and job.counts['unverified']==0
         assert job.result['stop_reason']=='target_reached'
-    assert fake.web_rounds==3 and len(fake.fetches)==5 and fake.analyses==5
-    assert fake.searches==['уникальный запрос 1','уникальный запрос 2','уникальный запрос 3']
+        assert {topic:job.counts['saved_'+topic] for topic in ('company','fuel','competitors','law')}=={
+            'company':15,'fuel':0,'competitors':0,'law':0}
+    assert fake.web_rounds==5 and len(fake.fetches)==15 and fake.analyses==15
+    assert fake.searches==['уникальный запрос '+str(value) for value in range(1,6)]
     assert fake.catalog and all('domain' in item for item in fake.catalog)
-    assert set(fake.allowed)=={'news1.example.org','news2.example.org','news3.example.org'}
+    assert set(fake.allowed)=={'news'+str(value)+'.example.org' for value in range(1,6)}
+    assert fake.tasks[0]['minimum_confirmed_goal']==5
+    assert fake.tasks[0]['target_confirmed_goal']==15
+    assert fake.tasks[1]['confirmed_by_topic']['company']==3
+    assert 'российский рынок' in fake.tasks[0]['instructions']
+    assert 'русскоязычные запросы' in fake.tasks[0]['instructions']
 
 
 def test_missing_deepseek_date_is_kept_unverified_not_published(client):
@@ -72,9 +79,9 @@ def test_missing_deepseek_date_is_kept_unverified_not_published(client):
     execute('deepseek-only',client=fake)
     with db.Sessions() as session:
         job=session.get(Job,'deepseek-only')
-        assert job.counts['saved']==0 and job.counts['unverified']==6
-        assert len(job.result['unverified_candidates'])==6
-        assert len(session.get(Setting,'live_unverified_candidates').value['items'])==6
+        assert job.counts['saved']==0 and job.counts['unverified']==18
+        assert len(job.result['unverified_candidates'])==18
+        assert len(session.get(Setting,'live_unverified_candidates').value['items'])==18
     assert fake.analyses==0
 
 
@@ -101,9 +108,9 @@ def test_cached_uncertain_web_round_is_skipped_without_repeat(client):
     with db.Sessions() as session:
         job=session.get(Job,'deepseek-only')
         assert job.counts['uncertain']==1
-        assert job.checkpoint['search_state']['web_rounds_completed']==4
+        assert job.checkpoint['search_state']['web_rounds_completed']==6
         assert job.result['stop_reason']=='target_reached'
-    assert fake.web_rounds==3
+    assert fake.web_rounds==5
 
 
 def test_fresh_uncertain_web_round_is_checkpointed_before_stopping(client):
@@ -120,7 +127,7 @@ def test_fresh_uncertain_web_round_is_checkpointed_before_stopping(client):
     with db.Sessions() as session:
         job=session.get(Job,'deepseek-only')
         assert job.status=='partial'
-        assert job.checkpoint['search_state']['web_rounds_completed']==4
+        assert job.checkpoint['search_state']['web_rounds_completed']==6
         assert job.counts['uncertain']==1
         assert job.result['stop_reason']=='target_reached'
 
@@ -137,10 +144,27 @@ def test_fetch_timeout_is_unverified_and_search_continues(client):
     with db.Sessions() as session:
         job=session.get(Job,'deepseek-only')
         assert job.result['stop_reason']=='target_reached'
-        assert job.counts['saved']==5
+        assert job.counts['saved']==15
         assert job.counts['uncertain']==1
         assert any(item['reason']=='DeepSeek Fetch временно недоступен; требуется альтернативный источник'
             for item in job.result['unverified_candidates'])
+
+
+def test_provider_failure_after_minimum_does_not_end_whole_job(client):
+    prepare_job();fake=DeepSeekWebFake();original=fake.request;failed={'value':False}
+    def request(path,payload):
+        if path=='/chat/completions' and payload.get('tools') and fake.web_rounds==2 and not failed['value']:
+            failed['value']=True
+            raise UncertainCall('fixture timeout after minimum',cached=False)
+        return original(path,payload)
+    fake.request=request
+    execute('deepseek-only',client=fake)
+    with db.Sessions() as session:
+        job=session.get(Job,'deepseek-only')
+        assert job.counts['saved']==15
+        assert job.counts['uncertain']==1
+        assert job.result['stop_reason']=='target_reached'
+    assert fake.web_rounds==5
 
 
 def test_duplicate_candidates_do_not_repeat_fetch_or_reach_minimum(client):
@@ -156,10 +180,32 @@ def test_duplicate_candidates_do_not_repeat_fetch_or_reach_minimum(client):
     execute('deepseek-only',client=fake)
     with db.Sessions() as session:
         job=session.get(Job,'deepseek-only')
-        assert job.counts['saved']==2
+        assert job.counts['saved']==3
         assert job.result['stop_reason']=='minimum_not_reached'
         assert job.checkpoint['search_state']['stale_rounds']==2
-    assert len(fake.fetches)==2
+    assert len(fake.fetches)==3
+
+
+def test_foreign_market_relevance_requires_verifiable_evidence():
+    assert russian_market_evidence('government.ru','Любой проверяемый материал')=='russian_domain'
+    assert russian_market_evidence('industry.example.org','Russian fuel market report')=='russia'
+    assert russian_market_evidence('industry.example.org','Unrelated global fuel report') is None
+
+
+def test_unrelated_foreign_candidates_are_rejected_before_analysis(client):
+    prepare_job();fake=DeepSeekWebFake();original=fake.request
+    def request(path,payload):
+        if path=='/v1/tools/fetch':
+            fake.fetches.append(payload['url'])
+            return {'title':'Global fuel','content':'# Global fuel\n\nUnrelated global fuel report.'}
+        return original(path,payload)
+    fake.request=request
+    execute('deepseek-only',client=fake)
+    with db.Sessions() as session:
+        job=session.get(Job,'deepseek-only')
+        assert job.counts['saved']==0 and fake.analyses==0
+        assert any(item['reason']=='Иностранная публикация не содержит проверяемой связи с российским рынком или бизнесом ППР'
+            for item in job.result['rejection_reasons'])
 
 
 def test_original_page_date_wins_over_conflicting_tool_metadata():
