@@ -31,7 +31,11 @@ class SafeRetry(PilotDenied): pass
 
 
 def diagnostics(error,path,status,attempt):
-    return {'endpoint':path,'http_status':status,'exception_type':type(error).__name__,
+    detail=''
+    if isinstance(error,PilotDenied):
+        detail=re.sub(r'(?i)(bearer\s+|api[_-]?key[=:]\s*)\S+',r'\1[скрыто]',str(error))
+        detail=re.sub(r'(?i)sk-[A-Za-z0-9_-]{12,}','[скрыто]',detail)[:240]
+    return {'endpoint':path,'http_status':status,'exception_type':type(error).__name__,'detail':detail,
         'category':'http_error' if status and status!=200 else 'timeout' if isinstance(error,httpx.TimeoutException) else 'invalid_response' if isinstance(error,(ValueError,KeyError,TypeError)) else 'transport_error',
         'attempt':attempt,'retry_safe':isinstance(error,(httpx.ConnectError,httpx.ConnectTimeout,httpx.PoolTimeout))}
 

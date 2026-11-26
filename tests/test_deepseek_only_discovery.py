@@ -6,7 +6,7 @@ from backend import db
 from backend.manual_live import execute
 from backend.models import Setting
 from backend.models_jobs import Job
-from backend.live_pilot import PilotDenied, reservation
+from backend.live_pilot import PilotDenied, UncertainCall, diagnostics, reservation
 
 
 def prepare_job(identifier='deepseek-only'):
@@ -85,3 +85,26 @@ def test_web_tool_payload_is_budgeted_and_strictly_limited():
     assert 0 < reservation('/chat/completions',payload) < 500_000
     with pytest.raises(PilotDenied):
         reservation('/chat/completions',{**payload,'tools':[{'type':'web_search'}]})
+
+
+def test_cached_uncertain_web_round_is_skipped_without_repeat(client):
+    prepare_job();fake=DeepSeekWebFake();original=fake.request;failed={'value':False}
+    def request(path,payload):
+        if path=='/chat/completions' and payload.get('tools') and not failed['value']:
+            failed['value']=True
+            raise UncertainCall('fixture uncertain',cached=True)
+        return original(path,payload)
+    fake.request=request
+    execute('deepseek-only',client=fake)
+    with db.Sessions() as session:
+        job=session.get(Job,'deepseek-only')
+        assert job.counts['uncertain']==1
+        assert job.checkpoint['search_state']['web_rounds_completed']==3
+        assert job.result['stop_reason']=='minimum_not_reached'
+    assert fake.web_rounds==2
+
+
+def test_provider_diagnostic_keeps_safe_reason_without_secret():
+    value=diagnostics(PilotDenied('No usage; api_key=sk-fixture-secret-value'),'/chat/completions',200,1)
+    assert value['detail']=='No usage; api_key=[скрыто]'
+    assert value['category']=='invalid_response'
