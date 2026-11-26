@@ -33,6 +33,17 @@ def russian_market_evidence(host,content):
     return next((marker for marker in RUSSIAN_MARKET_MARKERS if marker in normalized),None)
 
 
+def duplicate_event_key(title):
+    """Консервативный ключ одного нормативного акта на разных сайтах."""
+    normalized=' '.join(str(title or '').lower().replace('ё','е').split())
+    kind=re.search(r'(постановление правительства (?:рф|российской федерации)|федеральный закон|приказ)',normalized)
+    number=re.search(r'(?:№|\bn\b)\s*([0-9]+(?:[-/][0-9a-zа-я]+)?)',normalized)
+    if not kind or not number:return None
+    canonical_kind=' '.join(kind.group(1).split())
+    canonical_kind=canonical_kind.replace('постановление правительства российской федерации','постановление правительства рф')
+    return canonical_kind+':'+number.group(1)
+
+
 def enabled(d):
     flag=d.get(Setting,'manual_paid_enabled');b=d.get(LiveBudget,1);provider=d.get(Setting,'provider:deepseek')
     return bool(flag and flag.value.get('enabled') and b and provider and provider.value.get('encrypted_secret'))
@@ -370,9 +381,13 @@ def execute(identifier,client=None,source_http=None):
                 else:reject('date_outside_period')
                 return
             fingerprint=hashlib.sha256((url+content).encode()).hexdigest()
+            title=str(fetched.get('title') or entry.get('title') or 'Публикация источника')[:200]
+            event_key=duplicate_event_key(title)
             with db.Sessions() as d:
                 prior=d.get(Setting,'live_pilot_news');previous=prior.value.get('items',[]) if prior else []
             if any(v.get('source_content_hash')==fingerprint for v in previous):counts['duplicates']+=1;return
+            if event_key and any((v.get('event_key') or duplicate_event_key(v.get('title')))==event_key for v in previous):
+                counts['duplicates']+=1;return
             if cancelled():return
             progress('analyzing')
             from backend.manual_analysis import analyze
@@ -386,10 +401,10 @@ def execute(identifier,client=None,source_http=None):
             normalize=lambda value:' '.join(value.split())
             if any(normalize(v['summary'])==normalize(validated.summary) and v['publication_date']==day.isoformat() for v in previous):counts['duplicates']+=1;return
             event={'id':str(uuid5(NAMESPACE_URL,url+':'+day.isoformat())),'mode':'LIVE','topic':actual_topic,
-                'title':str(fetched.get('title') or entry.get('title') or 'Публикация источника')[:200],
+                'title':title,
                 'summary':validated.summary,'publication_date':day.isoformat(),'version':1,'score':validated.score(),
                 'status':'published' if validated.score()>=40 else 'filtered','products':[],'important':False,'calendar':None,'comparison':None,
-                'source_content_hash':fingerprint,'evidence':[{'id':'source','url':url,'name':parsed.hostname,'date':day.isoformat(),'claim':validated.summary}],
+                'source_content_hash':fingerprint,'event_key':event_key,'evidence':[{'id':'source','url':url,'name':parsed.hostname,'date':day.isoformat(),'claim':validated.summary}],
                 'analysis':{'conclusion':'Подтверждённый фрагмент: '+validated.summary,'scores':list(validated.scores),
                 'limitations':'Один источник. Независимого подтверждения нет. Дополнительные выводы и сроки не подтверждены.'}}
             with db.Sessions.begin() as d:

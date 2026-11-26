@@ -3,8 +3,8 @@ from time import time
 import pytest
 
 from backend import db
-from backend.manual_live import execute, russian_market_evidence
-from backend.manual_discovery import fetch_publication
+from backend.manual_live import execute, russian_market_evidence, duplicate_event_key
+from backend.manual_discovery import discover_with_web_tools, fetch_publication
 from backend.models import Setting
 from backend.models_jobs import Job
 from backend.live_pilot import PilotDenied, UncertainCall, WEB_TOOL_RESERVE_MICRO, diagnostics, reservation
@@ -94,6 +94,26 @@ def test_web_tool_payload_is_budgeted_and_strictly_limited():
     assert WEB_TOOL_RESERVE_MICRO < 500_000
     with pytest.raises(PilotDenied):
         reservation('/chat/completions',{**payload,'tools':[{'type':'web_search'}]})
+
+
+def test_truncated_free_text_keeps_completed_server_tool_results():
+    fake=DeepSeekWebFake();original=fake.request
+    def request(path,payload):
+        answer=original(path,payload)
+        if path=='/chat/completions' and payload.get('tools'):
+            answer['choices'][0]['finish_reason']='length'
+        return answer
+    fake.request=request
+    result=discover_with_web_tools(fake,'2026-11-01','2026-11-25',[],[],1,[],{})
+    assert len(result['candidates'])==3 and result['tool_calls']==1
+
+
+def test_truncated_response_without_tool_evidence_is_rejected():
+    class Empty:
+        def request(self,path,payload):
+            return {'choices':[{'finish_reason':'length','message':{'content':'обрезано'}}]}
+    with pytest.raises(ValueError,match='web_discovery_truncated'):
+        discover_with_web_tools(Empty(),'2026-11-01','2026-11-25',[],[],1,[],{})
 
 
 def test_cached_uncertain_web_round_is_skipped_without_repeat(client):
@@ -190,6 +210,28 @@ def test_foreign_market_relevance_requires_verifiable_evidence():
     assert russian_market_evidence('government.ru','Любой проверяемый материал')=='russian_domain'
     assert russian_market_evidence('industry.example.org','Russian fuel market report')=='russia'
     assert russian_market_evidence('industry.example.org','Unrelated global fuel report') is None
+
+
+def test_legal_event_key_deduplicates_reprints_on_different_domains(client):
+    assert duplicate_event_key('Постановление Правительства РФ от 29.09.2026 № 1252')==\
+        duplicate_event_key('Постановление Правительства Российской Федерации N 1252 (ред. 31.10.2026)')
+    prepare_job();fake=DeepSeekWebFake();original=fake.request;first={'answer':None}
+    def request(path,payload):
+        if path=='/chat/completions' and payload.get('tools'):
+            if first['answer'] is None:first['answer']=original(path,payload)
+            else:fake.web_rounds+=1
+            return first['answer']
+        if path=='/v1/tools/fetch':
+            fake.fetches.append(payload['url'])
+            return {'title':'Постановление Правительства РФ от 29.09.2026 № 1252',
+                'content':'Новость российского рынка.\nFixture publication legal event.'}
+        return original(path,payload)
+    fake.request=request
+    execute('deepseek-only',client=fake)
+    with db.Sessions() as session:
+        job=session.get(Job,'deepseek-only')
+        assert job.counts['saved']==1 and job.counts['duplicates']>=2
+    assert fake.analyses==1
 
 
 def test_unrelated_foreign_candidates_are_rejected_before_analysis(client):

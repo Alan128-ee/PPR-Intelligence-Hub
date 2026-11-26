@@ -47,11 +47,15 @@ def discover_with_web_tools(client, start, end, catalog, unresolved, round_numbe
     }
     answer = client.request('/chat/completions', payload)
     choice = answer['choices'][0]
-    if choice.get('finish_reason') != 'stop':
-        raise ValueError('web_discovery_truncated')
     message = choice.get('message')
     if not isinstance(message, dict):
         raise ValueError('web_discovery_message')
+    # DeepSeek может завершить текст по max_tokens уже после успешных серверных
+    # Search/Read. Их структурированные результаты пригодны независимо от
+    # обрезанного свободного текста; пустой обрезанный ответ по-прежнему ошибка.
+    if choice.get('finish_reason') != 'stop' and not (
+            message.get('server_tool_calls') or message.get('annotations')):
+        raise ValueError('web_discovery_truncated')
     queries=[];candidates=[];tool_calls=0;failed_calls=0
     for step in message.get('server_tool_calls') or []:
         if not isinstance(step,dict):continue
