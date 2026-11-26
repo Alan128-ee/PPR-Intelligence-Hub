@@ -31,13 +31,22 @@ FIXTURE_HOST = 'fixture.ppr.invalid'
 
 
 def seed_catalog(database):
-    existing = set(database.scalars(select(Source.section_url).where(Source.dataset == MODE)))
+    rows=list(database.execute(select(Source.id,Source.section_url).where(Source.dataset == MODE)))
+    existing_urls={row.section_url for row in rows}
+    existing_ids={row.id for row in rows}
     for name, url, topic in CATALOG:
-        if url not in existing:
-            database.add(Source(id=str(uuid5(NAMESPACE_URL, url)), dataset=MODE, name=name, section_url=url, topic=topic,
+        identifier=str(uuid5(NAMESPACE_URL,url))
+        # Администратор мог уточнить URL детерминированной записи (например,
+        # заменить главную Банка России на официальный RSS). Такой источник
+        # нельзя повторно вставлять со старым URL при следующем bootstrap.
+        if url not in existing_urls and identifier not in existing_ids:
+            database.add(Source(id=identifier, dataset=MODE, name=name, section_url=url, topic=topic,
                                 enabled=False, status='pending', trust=0, access_policy='Кандидат. Раздел и условия доступа не проверены.'))
+            existing_urls.add(url);existing_ids.add(identifier)
     for topic in ('company', 'fuel', 'competitors', 'law'):
         url = f'https://{FIXTURE_HOST}/{topic}.rss'
-        if url not in existing:
-            database.add(Source(id=str(uuid5(NAMESPACE_URL, url)), dataset=MODE, name=f'Учебный источник: {topic}',
+        identifier=str(uuid5(NAMESPACE_URL,url))
+        if url not in existing_urls and identifier not in existing_ids:
+            database.add(Source(id=identifier, dataset=MODE, name=f'Учебный источник: {topic}',
                                 section_url=url, topic=topic, kind='rss', trust=2, enabled=True, status='fixture', access_policy='Локальный учебный RSS.'))
+            existing_urls.add(url);existing_ids.add(identifier)

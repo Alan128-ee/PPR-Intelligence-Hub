@@ -6,7 +6,7 @@ from sqlalchemy import select
 from backend import bootstrap, db
 from backend.ai import FakeProvider, require_paid_access
 from backend.main import app
-from backend.models import Event, EventVersion
+from backend.models import Event, EventVersion, Source
 from backend.workers import daily_refresh
 
 
@@ -21,6 +21,21 @@ def test_demo_restart_and_health(client):
         assert len(database.scalars(select(Event)).all()) == 1
         assert len(database.scalars(select(EventVersion)).all()) == 1
     assert client.get(f'/api/news/{event["id"]}').json() == event
+
+
+def test_catalog_seed_preserves_verified_source_with_updated_url(client):
+    from backend.catalog import seed_catalog
+    with db.Sessions.begin() as database:
+        source=database.scalar(select(Source).where(Source.name=='Банк России'))
+        identifier=source.id
+        source.section_url='https://www.cbr.ru/rss/eventrss'
+        source.name='Банк России — RSS новостей'
+        source.kind='rss';source.status='verified';source.enabled=True
+    with db.Sessions.begin() as database:
+        seed_catalog(database)
+    with db.Sessions() as database:
+        rows=list(database.scalars(select(Source).where(Source.id==identifier)))
+        assert len(rows)==1 and rows[0].section_url=='https://www.cbr.ru/rss/eventrss'
 
 
 def test_demo_policy_is_local_even_with_key(client, monkeypatch):
