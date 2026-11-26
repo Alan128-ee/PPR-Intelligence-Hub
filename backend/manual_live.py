@@ -355,7 +355,14 @@ def execute(identifier,client=None,source_http=None):
         stop_reason='target_reached' if counts['saved']>=30 else 'cancelled' if cancelled() else 'minimum_not_reached' if counts['saved']<5 else search_stop or 'sources_exhausted'
     except Exception as error:
         stop_reason='budget_exhausted' if isinstance(error,PilotDenied) and 'Жёсткий лимит' in str(error) else 'provider_error'
-        errors.append(str(error) if isinstance(error,PilotDenied) else 'Сбор остановлен; проверенные результаты сохранены. Подробности скрыты.')
+        if isinstance(error,PilotDenied):
+            errors.append(str(error))
+        else:
+            # Локальная ошибка конвейера должна быть видна администратору, но
+            # секреты/заголовки и длинные ответы провайдера в карточку не попадают.
+            detail=re.sub(r'(?i)(bearer\s+|api[_-]?key[=:]\s*)\S+',r'\1[скрыто]',str(error))
+            detail=re.sub(r'(?i)sk-[A-Za-z0-9_-]{12,}','[скрыто]',detail)[:240]
+            errors.append('LOCAL_PIPELINE_ERROR: '+type(error).__name__+((': '+detail) if detail else ''))
     finally:
         if started:
             if http is not None and hasattr(http,'close') and source_http is None:http.close()
