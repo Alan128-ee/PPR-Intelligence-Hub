@@ -63,6 +63,7 @@ def test_live_discovery_uses_only_deepseek_web_search_and_fetch(client,monkeypat
     assert fake.web_rounds==3 and len(fake.fetches)==5 and fake.analyses==5
     assert fake.searches==['уникальный запрос 1','уникальный запрос 2','уникальный запрос 3']
     assert fake.catalog and all('domain' in item for item in fake.catalog)
+    assert set(fake.allowed)=={'news1.example.org','news2.example.org','news3.example.org'}
 
 
 def test_missing_deepseek_date_is_kept_unverified_not_published(client):

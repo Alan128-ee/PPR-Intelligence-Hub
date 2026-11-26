@@ -132,8 +132,6 @@ def execute(identifier,client=None,source_http=None):
         source_state=dict(saved_checkpoint.get('source_state',{}));rejections=dict(saved_checkpoint.get('rejections',{}))
         unverified={item['url']:item for item in saved_checkpoint.get('unverified',[]) if isinstance(item,dict) and isinstance(item.get('url'),str)}
         counts['unverified']=len(unverified)
-        for host in allowed_hosts:
-            if hasattr(client,'allow_source_host'):client.allow_source_host(host)
         counts.setdefault('sources_checked',0);counts.setdefault('sources_failed',0);counts['catalog_sources']=len(sources)
         def reject(reason):
             counts['rejected']+=1;rejections[reason]=rejections.get(reason,0)+1
@@ -151,10 +149,14 @@ def execute(identifier,client=None,source_http=None):
         def approve_host(address):
             host=urlsplit(address).hostname
             if not host:return False
-            if host not in allowed_hosts:
-                if hasattr(client,'allow_source_host'):client.allow_source_host(host)
-                allowed_hosts.add(host)
-                if http is not None:http.hosts.add(host)
+            # Каталог — контекст для DeepSeek, а не обязательная DNS-preflight.
+            # Проверяем только домен фактически найденного кандидата: сбой
+            # постороннего сайта не должен останавливать весь поиск.
+            provider_hosts=getattr(client,'source_hosts',set())
+            if hasattr(client,'allow_source_host') and host not in provider_hosts:
+                client.allow_source_host(host)
+            if host not in allowed_hosts:allowed_hosts.add(host)
+            if http is not None and hasattr(http,'hosts'):http.hosts.add(host)
             return True
         def deepseek_candidates():
             nonlocal search_stop
