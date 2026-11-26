@@ -13,6 +13,10 @@ from backend.models_live import LiveCall,LiveBudget
 from backend.live_pilot import PilotClient,PilotDenied,lock_budget,MANUAL_RUN_LIMIT_MICRO,UncertainCall
 from backend.shared import fail
 
+MIN_CONFIRMED_PUBLICATIONS=5
+MAX_WEB_ROUNDS=6
+MAX_SEARCH_QUERIES=24
+
 
 def enabled(d):
     flag=d.get(Setting,'manual_paid_enabled');b=d.get(LiveBudget,1);provider=d.get(Setting,'provider:deepseek')
@@ -96,7 +100,7 @@ def execute(identifier,client=None,source_http=None):
             flag=d.get(Setting,'manual_paid_enabled')
             return d.get(Job,identifier).cancellation_requested or not flag or not flag.value.get('enabled')
     def checkpoint(value):
-        return {**value,'version':2,'seen':list(seen),'found':list(found),'topics':list(topics_checked),'completed':list(completed),'searched':list(searched),'search_state':dict(search_state),'source_state':dict(source_state),'rejections':dict(rejections),'unverified':list(unverified.values())}
+        return {**value,'version':2,'seen':sorted(seen),'found':sorted(found),'topics':sorted(topics_checked),'completed':sorted(completed),'searched':sorted(searched),'search_state':dict(search_state),'source_state':dict(source_state),'rejections':dict(rejections),'unverified':[unverified[key] for key in sorted(unverified)]}
     def progress(stage):
         with db.Sessions.begin() as d:
             j=d.get(Job,identifier);j.checkpoint=checkpoint(j.checkpoint);j.stage=stage;j.counts=dict(counts);j.updated=time();j.lease_until=time()+600
@@ -131,6 +135,11 @@ def execute(identifier,client=None,source_http=None):
             http=source_http
         source_state=dict(saved_checkpoint.get('source_state',{}));rejections=dict(saved_checkpoint.get('rejections',{}))
         unverified={item['url']:item for item in saved_checkpoint.get('unverified',[]) if isinstance(item,dict) and isinstance(item.get('url'),str)}
+        # Если процесс оборвался внутри проверки кандидата, URL уже мог попасть
+        # в found, но ещё не в completed/unverified. Возвращаем его в явный
+        # список для альтернативного подтверждения, не теряя checkpoint.
+        for address in sorted(found-completed):
+            unverified.setdefault(address,{'url':address,'title':'','reason':'provider_fetch_error','source_id':None})
         counts['unverified']=len(unverified)
         counts.setdefault('sources_checked',0);counts.setdefault('sources_failed',0);counts['catalog_sources']=len(sources)
         def reject(reason):
@@ -164,30 +173,37 @@ def execute(identifier,client=None,source_http=None):
             catalog=[{'name':source.name,'topic':source.topic,'domain':urlsplit(source.section_url).hostname}
                 for source in sources if urlsplit(source.section_url).hostname and 'fixture.ppr.invalid' not in source.section_url]
             first_round=int(search_state.get('web_rounds_completed',0))+1
-            for round_number in range(first_round,4):
-                if cancelled() or counts['saved']>=30:return
-                try:round_result=discover_with_web_tools(client,start,end,catalog,list(unverified.values()),round_number,list(searched))
+            for round_number in range(first_round,MAX_WEB_ROUNDS+1):
+                if cancelled() or counts['saved']>=MIN_CONFIRMED_PUBLICATIONS:return
+                found_before=len(found)
+                unresolved_before=bool(unverified)
+                try:round_result=discover_with_web_tools(client,start,end,catalog,list(unverified.values()),round_number,sorted(searched))
                 except UncertainCall as error:
                     counts['uncertain']=counts.get('uncertain',0)+1
                     search_state['web_rounds_completed']=round_number
                     progress('collecting')
-                    if not error.cached:raise
                     continue
                 except PilotDenied:raise
                 except (ValueError,KeyError,TypeError,IndexError):
-                    counts['web_round_errors']=counts.get('web_round_errors',0)+1;continue
+                    counts['web_round_errors']=counts.get('web_round_errors',0)+1
+                    search_state['web_rounds_completed']=round_number
+                    progress('collecting');continue
                 counts['web_rounds']=counts.get('web_rounds',0)+1
+                if unresolved_before:counts['alternative_search_rounds']=counts.get('alternative_search_rounds',0)+1
                 counts['web_tool_calls']=counts.get('web_tool_calls',0)+round_result['tool_calls']
                 counts['web_tool_failures']=counts.get('web_tool_failures',0)+round_result['failed_calls']
                 entries=list(round_result['candidates'])
                 for query in round_result['queries']:
-                    if query in searched or len(searched)>=9:continue
-                    result=client.request('/v1/tools/search',{'query':query,'count':5,'need_content':False})
+                    if query in searched or len(searched)>=MAX_SEARCH_QUERIES:continue
                     searched.add(query);counts['searches']+=1
+                    try:result=client.request('/v1/tools/search',{'query':query,'count':5,'need_content':False})
+                    except UncertainCall:
+                        counts['uncertain']=counts.get('uncertain',0)+1;continue
                     found_entries=result.get('results',[])
                     if not isinstance(found_entries,list):raise PilotDenied('PROVIDER_SCHEMA: выдача поиска не является списком.')
                     entries.extend(item for item in found_entries[:5] if isinstance(item,dict))
                 for entry in entries:
+                    if cancelled() or counts['saved']>=MIN_CONFIRMED_PUBLICATIONS:return
                     address=canonical(entry.get('url',''))
                     if not address:continue
                     try:approved=approve_host(address)
@@ -197,7 +213,10 @@ def execute(identifier,client=None,source_http=None):
                     if address in completed:counts['duplicates']+=1;continue
                     yield entry
                 search_state['web_rounds_completed']=round_number
+                search_state['stale_rounds']=search_state.get('stale_rounds',0)+1 if len(found)==found_before else 0
                 progress('collecting')
+                if search_state['stale_rounds']>=2:
+                    search_stop='search_exhausted';return
             search_stop='search_exhausted'
         def search_candidates():
             nonlocal search_stop
@@ -284,7 +303,9 @@ def execute(identifier,client=None,source_http=None):
             if deepseek_only:
                 from backend.manual_discovery import fetch_publication
                 try:fetched=fetch_publication(client,url,entry.get('published_at'));counts['provider_fetches']+=1
-                except UncertainCall:raise
+                except UncertainCall:
+                    counts['uncertain']=counts.get('uncertain',0)+1
+                    hold(entry,'provider_fetch_error',url);return
                 except PilotDenied:raise
                 except (ValueError,KeyError,TypeError,IndexError) as error:read_error=str(error)
             else:
@@ -330,6 +351,9 @@ def execute(identifier,client=None,source_http=None):
             progress('analyzing')
             from backend.manual_analysis import analyze
             try:actual_topic,validated=analyze(client,day,content)
+            except UncertainCall:
+                counts['uncertain']=counts.get('uncertain',0)+1
+                hold(entry,'analysis_provider_error',url);return
             except (ValueError,KeyError,TypeError,IndexError) as error:
                 if isinstance(error,PilotDenied):raise
                 reject('analysis_invalid');return
@@ -359,7 +383,7 @@ def execute(identifier,client=None,source_http=None):
             address=canonical(entry.get('url',''))
             if address:completed.add(address);seen.add(address)
             progress('persisting')
-        stop_reason='target_reached' if counts['saved']>=30 else 'cancelled' if cancelled() else 'minimum_not_reached' if counts['saved']<5 else search_stop or 'sources_exhausted'
+        stop_reason='target_reached' if counts['saved']>=MIN_CONFIRMED_PUBLICATIONS else 'cancelled' if cancelled() else 'minimum_not_reached' if counts['saved']<MIN_CONFIRMED_PUBLICATIONS else search_stop or 'sources_exhausted'
     except Exception as error:
         stop_reason='budget_exhausted' if isinstance(error,PilotDenied) and 'Жёсткий лимит' in str(error) else 'provider_error'
         if isinstance(error,PilotDenied):
@@ -379,10 +403,10 @@ def execute(identifier,client=None,source_http=None):
             with db.Sessions.begin() as d:
                 budget=lock_budget(d);budget.sealed=True;j=d.get(Job,identifier)
                 j.status=j.stage='cancelled' if j.cancellation_requested else 'partial';j.counts=counts;j.errors=errors
-                reasons={'date_missing':'Дата публикации не подтверждена','fetch_date':'DeepSeek Fetch получил страницу, но дата не подтверждена','fetch_date_conflict':'Дата DeepSeek и дата текста страницы противоречат друг другу','fetch_content':'DeepSeek Fetch не вернул проверяемый текст страницы','fetch_schema':'Ответ DeepSeek Fetch не соответствует схеме','date_outside_period':'Дата вне выбранного периода','analysis_invalid':'Схема, тема, ссылка или цитата анализа не прошла проверку','unsafe_url':'Небезопасный URL','unapproved_host':'Домен не разрешён','article_missing':'На странице не найден материал статьи','title_missing':'Не подтверждён заголовок','article_format':'Неподдерживаемый формат страницы','robots_denied':'Чтение запрещено robots.txt','access_restricted':'Доступ ограничен источником','empty_content':'Нет текста публикации','timeout':'Таймаут страницы','network':'Страница недоступна','unsafe_dns':'Небезопасный DNS-адрес','encoding':'Кодировка источника не подтверждена','crawl_policy':'Источник требует слишком редких запросов для текущего запуска'}
+                reasons={'date_missing':'Дата публикации не подтверждена','fetch_date':'DeepSeek Fetch получил страницу, но дата не подтверждена','fetch_date_conflict':'Дата DeepSeek и дата текста страницы противоречат друг другу','provider_fetch_error':'DeepSeek Fetch временно недоступен; требуется альтернативный источник','analysis_provider_error':'Анализ DeepSeek временно недоступен; публикация не подтверждена','fetch_content':'DeepSeek Fetch не вернул проверяемый текст страницы','fetch_schema':'Ответ DeepSeek Fetch не соответствует схеме','date_outside_period':'Дата вне выбранного периода','analysis_invalid':'Схема, тема, ссылка или цитата анализа не прошла проверку','unsafe_url':'Небезопасный URL','unapproved_host':'Домен не разрешён','article_missing':'На странице не найден материал статьи','title_missing':'Не подтверждён заголовок','article_format':'Неподдерживаемый формат страницы','robots_denied':'Чтение запрещено robots.txt','access_restricted':'Доступ ограничен источником','empty_content':'Нет текста публикации','timeout':'Таймаут страницы','network':'Страница недоступна','unsafe_dns':'Небезопасный DNS-адрес','encoding':'Кодировка источника не подтверждена','crawl_policy':'Источник требует слишком редких запросов для текущего запуска'}
                 def explain(key):return reasons.get(key,'Источник ответил HTTP '+key[5:] if key.startswith('http_') else 'Ошибка чтения источника: '+key)
                 pending=[{**item,'reason':explain(item['reason'])} for item in unverified.values()]
-                j.result={'mode':'LIVE','discovery_mode':'deepseek_web_only' if source_http is None else 'fixture_legacy','rejection_reasons':[{'reason':explain(key),'count':value} for key,value in sorted(rejections.items())],'unverified_candidates':pending,'source_failures':[{'source_id':key,'reason':explain(value.get('error'))} for key,value in source_state.items() if value.get('error')],'topics_checked':counts['topics'],'warnings':(['Запросы с неизвестным исходом пропущены без повторной оплаты: '+str(counts.get('uncertain',0))] if counts.get('uncertain',0) else []),'stop_reason':stop_reason,'stop_message':{'target_reached':'Достигнут лимит 30 публикаций.','search_exhausted':'DeepSeek завершил три ограниченных раунда веб-поиска; новых подтверждённых URL больше не найдено.','minimum_not_reached':'После трёх раундов веб-поиска DeepSeek подтверждено меньше пяти публикаций; непроверенные кандидаты сохранены отдельно.','sources_exhausted':'Исчерпан ограниченный план поиска; полнота интернета не гарантируется.','cancelled':'Сбор отменён или доступ отозван.','budget_exhausted':'Остатка бюджета $0.50 недостаточно для следующего запроса.','provider_error':'Сбор остановлен из-за ошибки провайдера; результаты сохранены.'}[stop_reason],'budget_usd':0.50,'spent_usd':max(0,budget.charged_micro-j.checkpoint.get('budget_start_micro',0))/1000000};j.payload={'date_from':start,'date_to':end};j.updated=time();j.lease_until=None
+                j.result={'mode':'LIVE','discovery_mode':'deepseek_web_only' if source_http is None else 'fixture_legacy','rejection_reasons':[{'reason':explain(key),'count':value} for key,value in sorted(rejections.items())],'unverified_candidates':pending,'source_failures':[{'source_id':key,'reason':explain(value.get('error'))} for key,value in source_state.items() if value.get('error')],'topics_checked':counts['topics'],'warnings':(['Запросы с неизвестным исходом пропущены без повторной оплаты: '+str(counts.get('uncertain',0))] if counts.get('uncertain',0) else []),'stop_reason':stop_reason,'stop_message':{'target_reached':'Подтверждено не менее пяти уникальных публикаций.','search_exhausted':'DeepSeek исчерпал ограниченный план уникальных запросов; новых подтверждённых URL больше не найдено.','minimum_not_reached':'После ограниченного поиска подтверждено меньше пяти публикаций; непроверенные кандидаты сохранены отдельно.','sources_exhausted':'Исчерпан ограниченный план поиска; полнота интернета не гарантируется.','cancelled':'Сбор отменён или доступ отозван.','budget_exhausted':'Остатка бюджета $0.50 недостаточно для следующего запроса.','provider_error':'Сбор остановлен из-за ошибки провайдера; результаты сохранены.'}[stop_reason],'budget_usd':0.50,'spent_usd':max(0,budget.charged_micro-j.checkpoint.get('budget_start_micro',0))/1000000};j.payload={'date_from':start,'date_to':end};j.updated=time();j.lease_until=None
                 previous_pending=d.get(Setting,'live_unverified_candidates');items=list(previous_pending.value.get('items',[])) if previous_pending else []
                 known={item.get('url'):item for item in items if isinstance(item,dict) and item.get('url')}
                 for item in pending:known[item['url']]={**item,'job_id':identifier,'date_from':start,'date_to':end,'status':'unverified'}

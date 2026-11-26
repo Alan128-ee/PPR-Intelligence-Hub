@@ -23,7 +23,9 @@ def discover_with_web_tools(client, start, end, catalog, unresolved, round_numbe
         'instructions': (
             'Самостоятельно используй веб-поиск DeepSeek. Ищи новые публикации по ППР, топливному рынку, '
             'конкурентам и законодательству за указанный период. Формируй новые запросы, не повторяй previous_queries, '
-            'открывай релевантные страницы и ищи альтернативные независимые источники для unresolved_candidates. '
+            'открывай релевантные страницы. Для каждого unresolved_candidates найди альтернативную публикацию '
+            'о том же событии на другом публичном домене с проверяемой датой; не возвращай исходный URL как замену. '
+            'Продолжай искать новые уникальные ссылки, пока не наберётся минимум пять подтверждаемых публикаций. '
             'Не придумывай ссылки, даты и факты. Каталог — ориентир, а не ограничение.'),
     }, ensure_ascii=False)
     payload = {
@@ -114,12 +116,16 @@ def fetch_publication(client, url, published_at=None):
     content = content[:16000]
     content_day = publication_day(content, source_url=url)
     metadata_day = parse(str(published_at)) if published_at else None
-    if content_day and metadata_day and content_day != metadata_day:
-        raise ValueError('fetch_date_conflict')
+    # Дата, извлечённая из текста оригинальной страницы, сильнее агрегированной
+    # метадаты веб-инструмента. Конфликт не делает дату неизвестной: backend
+    # использует оригинал и отдельно помечает расхождение.
+    conflict=bool(content_day and metadata_day and content_day != metadata_day)
     day = content_day or metadata_day
     if day is None:
         raise ValueError('fetch_date')
     title = value.get('title')
     return {'url': url, 'content': content, 'html': None,
             'title': str(title)[:200] if isinstance(title, str) else None,
-            'day': day, 'date_evidence': 'deepseek_page_metadata' if metadata_day else 'deepseek_fetch_content'}
+            'day': day, 'date_evidence': 'deepseek_fetch_content_over_metadata' if conflict else
+                'deepseek_fetch_content' if content_day else 'deepseek_page_metadata',
+            'date_conflict': conflict}
