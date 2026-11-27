@@ -2,10 +2,25 @@
 
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
+import { Archive, CalendarDays, FileSearch, FileText, Gauge, Newspaper, Search, Settings, UsersRound, type LucideIcon } from 'lucide-react';
 import { api, type EventRecord } from '../services/api';
 
 export const topics = { company: 'ППР', fuel: 'Топливный рынок', competitors: 'Конкуренты', law: 'Законодательство' };
 export const topicName = (key: string) => topics[key as keyof typeof topics] ?? key;
+
+const pageIcons: Record<string, LucideIcon> = {
+  'Новости': Newspaper,
+  'Умный поиск': Search,
+  'Дайджесты': FileText,
+  'Архив': Archive,
+  'Источники': FileSearch,
+  'Конкуренты': UsersRound,
+  'Календарь': CalendarDays,
+  'Администрирование': Settings,
+  'Вход администратора': Settings,
+  'Аналитика события': Gauge,
+  'Выпуск дайджеста': FileText,
+};
 
 export function useEndpoint<T>(path: string | null) {
   const [state, setState] = useState<{ path: string; data?: T; error?: string; attempt: number }>();
@@ -23,7 +38,12 @@ export function useEndpoint<T>(path: string | null) {
 
 export function Shell({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   const status = useEndpoint<{mode: string}>('status');
-  return <main id="main" tabIndex={-1}><span className="badge">{!status.data ? 'Определение набора данных…' : status.data.mode === 'LIVE' ? 'LIVE · Сохранённые проверенные публикации' : 'DEMO · Учебные данные'}</span><h1>{title}</h1>{hint && <p className="hint">{hint}</p>}{children}</main>;
+  const Icon = pageIcons[title] ?? Gauge;
+  return <main id="main" tabIndex={-1} className="app-page"><section className="app-page-hero">
+    <span className="badge">{!status.data ? 'Определение набора данных…' : status.data.mode === 'LIVE' ? 'LIVE · Сохранённые проверенные публикации' : 'DEMO · Учебные данные'}</span>
+    <div className="app-page-title"><span className="app-page-icon" aria-hidden="true"><Icon size={22} strokeWidth={1.6} /></span><h1>{title}</h1></div>
+    {hint && <p className="hint">{hint}</p>}
+  </section>{children}</main>;
 }
 
 export function Result<T>({ state, children }: { state: { data?: T; error?: string; retry: () => void }; children: (data: T) => ReactNode }) {
