@@ -1,4 +1,6 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import pytest
 import httpx
 from sqlalchemy import select
@@ -7,6 +9,8 @@ from backend.admin_auth import create_admin
 from backend.credential_import import import_deepseek
 from backend.live_pilot import PilotClient, PilotDenied, reservation, report, PinnedTransport
 from backend.models_live import LiveBudget, LiveCall
+from backend.models_jobs import Job
+from time import time
 
 
 @pytest.fixture
@@ -338,3 +342,37 @@ def test_legacy_unknown_diagnostic_is_explicit(live_ready):
         call=next(c for c in report(d)['calls'] if c['id']=='fixture-legacy')
         assert call['diagnostic']['exception_type']=='NotRecorded'
         assert call['diagnostic']['http_status'] is None
+
+
+def test_parallel_manual_jobs_have_independent_call_ids_and_budgets(live_ready):
+    calls=[]
+    barrier=Barrier(2)
+    def mock(request):
+        calls.append(json.loads(request.content))
+        barrier.wait(timeout=5)
+        return httpx.Response(200,json={'results':[]})
+    with db.Sessions.begin() as d:
+        base=dict(dataset='DEMO',kind='manual_refresh',paid=True,status='running',stage='collecting',
+            created=time(),updated=time(),payload={'date_from':'2026-11-01','date_to':'2026-11-28'},
+            counts={},result={},errors=[])
+        d.add(Job(id='parallel-a',idempotency_key='parallel-a',checkpoint={'spent_micro':0},**base))
+        d.add(Job(id='parallel-b',idempotency_key='parallel-b',checkpoint={'spent_micro':0},**base))
+        d.add(LiveCall(id='unrelated-reserve',kind='manual:fetch',status='reserved',reserved_micro=750,
+            charged_micro=750,created=time(),result={},usage={}))
+        d.get(LiveBudget,1).charged_micro=750
+    transport=httpx.MockTransport(mock)
+    first=PilotClient(authorized=True,transport=transport,kind_prefix='manual',job_id='parallel-a',run_limit_micro=750)
+    second=PilotClient(authorized=True,transport=transport,kind_prefix='manual',job_id='parallel-b',run_limit_micro=750)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures=[pool.submit(first.request,'/v1/tools/search',{'query':'первый независимый запуск','count':1,'need_content':False}),
+            pool.submit(second.request,'/v1/tools/search',{'query':'второй независимый запуск','count':1,'need_content':False})]
+        assert [future.result(timeout=10) for future in futures]==[{'results':[]},{'results':[]}]
+    with pytest.raises(PilotDenied,match=r'\$0\.50'):
+        first.request('/v1/tools/search',{'query':'сверх лимита первой задачи','count':1,'need_content':False})
+    assert len(calls)==2
+    with db.Sessions() as d:
+        assert d.get(Job,'parallel-a').checkpoint['spent_micro']==750
+        assert d.get(Job,'parallel-b').checkpoint['spent_micro']==750
+        calls_in_db=list(d.scalars(select(LiveCall).where(LiveCall.id!='unrelated-reserve')))
+        assert len(calls_in_db)==2 and calls_in_db[0].id!=calls_in_db[1].id
+        assert d.get(LiveBudget,1).charged_micro==2250

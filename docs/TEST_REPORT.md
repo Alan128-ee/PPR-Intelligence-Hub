@@ -305,3 +305,12 @@ v3: три реальные Flash-запроса, опубликовано 1/4/3
 - `node node_modules/@playwright/test/cli.js test dashboard --project=desktop --project=mobile` с локальным Microsoft Edge и временной копией frontend — 2 passed.
 - Браузерный тест проверил desktop/mobile, оба DEMO-действия, даты, тела запросов и блокировку LIVE до подтверждения. Платных запросов, ключей, backend-изменений, Codespaces и развёртывания не было.
 - Штатная `.next` в рабочем каталоге недоступна для записи процессу в текущей среде; для визуальной проверки использована временная копия frontend в `%TEMP%` без изменения приложения и данных.
+# 28.11.2026 — параллельные ручные задачи (без платных API)
+
+- `pytest tests/test_public_live.py tests/test_live_pilot.py tests/test_deepseek_only_discovery.py tests/test_manual_collection_regression.py -q` — 58 passed.
+- Проверено: два queued LIVE-job одновременно, разные ID/периоды/$0.50; повтор того же idempotency key не создаёт второй job; чужой reserved-вызов не блокирует постановку задачи; два job имеют независимые платные call ID и расход; превышение тестового лимита одной задачи не вызывает HTTP-вызов и не влияет на вторую.
+- Статическая проверка worker: `--pool=threads --concurrency=4`, лимиты Codespaces `1024m/1 CPU`, максимум восемь queued/running.
+- TypeScript `tsc --noEmit --incremental false` — успешно; ESLint — успешно.
+- `docker compose -f compose.yaml -f compose.codespaces.yaml config --quiet` с тестовым `PPR_CODESPACES_ORIGIN` — успешно.
+- Реальные DeepSeek API не вызывались; платных расходов нет; автообновление не включалось.
+- Docker Desktop был выключен, поэтому локальные контейнеры не пересобирались. Codespace не развёртывался по последнему прямому указанию владельца не запускать его; старые задачи не отменялись и не изменялись.

@@ -46,6 +46,7 @@ export function JobPanel({ id, onDone, admin = false, csrf }: { id: string; onDo
   return <article aria-live="polite"><p className="meta">Задача {replacementId ?? id}</p>
     {error && <p role="alert">{error} <button onClick={() => { setError(''); retry(count => count + 1); }}>Повторить проверку</button></p>}
     {job ? <><strong>{labels[job.stage] ?? labels[job.status] ?? job.status}</strong>
+      {job.paid && <p>Период: {job.date_from ?? '—'} — {job.date_to ?? '—'}; лимит запуска: ${(job.run_budget_usd ?? 0.50).toFixed(2)}</p>}
       {job.progress !== null && <progress max={100} value={job.progress} aria-label="Прогресс задачи" />}
       {Object.keys(job.counts).length > 0 && <p>Проверено источников: {job.counts.sources_checked ?? 0}; недоступно источников: {job.counts.sources_failed ?? 0}; найдено: {job.counts.found ?? 0}; проверено: {job.counts.checked ?? 0}; отклонено: {job.counts.rejected ?? 0}; ожидает подтверждения: {job.counts.unverified ?? 0}; дублей: {job.counts.duplicates ?? 0}; неопределённых вызовов: {job.counts.uncertain ?? 0}; сохранено: {job.counts.saved ?? 0}; поисковых запросов: {job.counts.searches ?? 0}</p>}
       {job.paid && job.result?.budget_usd !== undefined && <p>Расход запуска: ${job.result.spent_usd?.toFixed(6) ?? '0.000000'} из $0.50</p>}

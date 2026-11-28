@@ -124,11 +124,16 @@ def validate_target(path,payload,source_hosts=None):
 
 
 class PilotClient:
-    def __init__(self, authorized=False, transport=None, budget_limit_micro=None, kind_prefix=''):
+    def __init__(self, authorized=False, transport=None, budget_limit_micro=None, kind_prefix='',job_id=None,
+            run_limit_micro=None):
         if not authorized: raise PilotDenied('Только явный операторский запуск этапа 09.')
         self.transport=transport
         self.budget_limit_micro=budget_limit_micro
         self.kind_prefix=kind_prefix
+        self.job_id=job_id
+        self.run_limit_micro=run_limit_micro
+        if (job_id is None)!=(run_limit_micro is None):
+            raise PilotDenied('Для параллельного запуска нужны ID задачи и её лимит.')
         self.source_hosts=set(SOURCE_HOSTS)
     def allow_source_host(self,host):
         if not isinstance(host,str) or len(host)>253 or not re.fullmatch(r'[A-Za-z0-9.-]+',host) or '..' in host:
@@ -148,7 +153,12 @@ class PilotClient:
         validate_target(path,payload,self.source_hosts)
         reserve=reservation(path,payload)
         request_hash=hashlib.sha256(json.dumps([path,payload],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
-        identifier=request_hash
+        # Ручные задачи независимы: одинаковый запрос в двух одновременных
+        # запусках не должен превращать второй запуск в PAID_UNCERTAIN.
+        # Внутри одной задачи прежняя идемпотентность и защита от повторной
+        # оплаты сохраняются.
+        identifier=(hashlib.sha256((self.job_id+':'+request_hash).encode()).hexdigest()
+            if self.job_id is not None else request_hash)
         if acceptance_slot is not None:
             if type(acceptance_slot) is not int or acceptance_slot not in (1,2,3):
                 raise PilotDenied('Разрешены только три приёмочных прогона.')
@@ -168,12 +178,20 @@ class PilotClient:
                 if previous.status!='failed':raise UncertainCall('PAID_UNCERTAIN: запрос с неизвестным исходом не повторяется; резерв сохранён.',cached=True)
                 prior=database.get(Setting,'live_diagnostic:'+identifier)
                 if prior and prior.value.get('attempt',0)>=3:raise PilotDenied('PROVIDER_CONNECT_FAILED: лимит безопасных повторов исчерпан.')
-            if budget.sealed and self.budget_limit_micro is None: raise PilotDenied('Пилот закрыт; операторские расходы запрещены. Для обычного LIVE нужен подтверждённый ручной запуск.')
-            if database.scalar(select(LiveCall.id).where(LiveCall.status=='reserved').limit(1)):
-                raise PilotDenied('Одна платная задача уже активна или её исход неизвестен.')
-            limit=self.budget_limit_micro if self.budget_limit_micro is not None else LIMIT_MICRO
-            if budget.charged_micro+reserve > limit:
-                raise PilotDenied('Жёсткий лимит $0.50 на один запуск.' if self.budget_limit_micro is not None else 'Жёсткий лимит $0.05.')
+            if budget.sealed and self.budget_limit_micro is None and self.job_id is None: raise PilotDenied('Пилот закрыт; операторские расходы запрещены. Для обычного LIVE нужен подтверждённый ручной запуск.')
+            if self.job_id is not None:
+                from backend.models_jobs import Job
+                job=database.get(Job,self.job_id)
+                if not job or not job.paid or job.kind!='manual_refresh':raise PilotDenied('Платная задача не найдена.')
+                checkpoint=dict(job.checkpoint or {})
+                spent=checkpoint.get('spent_micro',0)
+                if type(spent) is not int or spent<0:raise PilotDenied('Повреждён учёт бюджета задачи.')
+                if spent+reserve>self.run_limit_micro:raise PilotDenied('Жёсткий лимит $0.50 на один запуск.')
+                checkpoint['spent_micro']=spent+reserve;job.checkpoint=checkpoint
+            else:
+                limit=self.budget_limit_micro if self.budget_limit_micro is not None else LIMIT_MICRO
+                if budget.charged_micro+reserve > limit:
+                    raise PilotDenied('Жёсткий лимит $0.50 на один запуск.' if self.budget_limit_micro is not None else 'Жёсткий лимит $0.05.')
             budget.charged_micro+=reserve
             kind=payload.get('model',path.rsplit('/',1)[-1])
             prior=database.get(Setting,'live_diagnostic:'+identifier)
@@ -212,6 +230,10 @@ class PilotClient:
                 budget=lock_budget(database); call=database.get(LiveCall,identifier)
                 budget.charged_micro-=reserve-charge
                 call.charged_micro=charge;call.usage=usage;call.result=result;call.status='ready';call.elapsed_ms=int((monotonic()-started)*1000)
+                if self.job_id is not None:
+                    from backend.models_jobs import Job
+                    job=database.get(Job,self.job_id);checkpoint=dict(job.checkpoint or {})
+                    checkpoint['spent_micro']=max(0,checkpoint.get('spent_micro',reserve)-reserve+charge);job.checkpoint=checkpoint
             return result
         except Exception as error:
             detail=diagnostics(error,path,http_status,attempt)
@@ -219,6 +241,10 @@ class PilotClient:
                 budget=lock_budget(database); call=database.get(LiveCall,identifier)
                 if detail['retry_safe']:
                     budget.charged_micro-=reserve;call.charged_micro=0;call.status='failed'
+                    if self.job_id is not None:
+                        from backend.models_jobs import Job
+                        job=database.get(Job,self.job_id);checkpoint=dict(job.checkpoint or {})
+                        checkpoint['spent_micro']=max(0,checkpoint.get('spent_micro',reserve)-reserve);job.checkpoint=checkpoint
                 else:call.status='uncertain';budget.sealed=True
                 call.elapsed_ms=int((monotonic()-started)*1000)
                 database.merge(Setting(key='live_diagnostic:'+identifier,value=detail))

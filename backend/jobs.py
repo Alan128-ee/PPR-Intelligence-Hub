@@ -24,6 +24,9 @@ def job_record(job):
     if job.paid and job.kind=='manual_refresh':
         from backend.manual_live import recovery_state
         value['recovery']=recovery_state(job)
+        value['date_from']=(job.payload or {}).get('date_from')
+        value['date_to']=(job.payload or {}).get('date_to')
+        value['run_budget_usd']=0.50
     return value
 
 

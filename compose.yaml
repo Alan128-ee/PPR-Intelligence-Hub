@@ -72,10 +72,10 @@ services:
     <<: *backend
     profiles: [manual-live]
     hostname: manual-worker
-    command: [celery, -A, backend.workers:queue, worker, -Q, manual-live, -n, manual@manual-worker, --concurrency=1, --loglevel=WARNING]
+    command: [celery, -A, backend.workers:queue, worker, -Q, manual-live, -n, manual@manual-worker, --pool=threads, --concurrency=4, --loglevel=WARNING]
     networks: [demo, live_egress]
-    mem_limit: 512m
-    cpus: 0.5
+    mem_limit: 1024m
+    cpus: 1.0
     restart: unless-stopped
     depends_on:
       backend: {condition: service_healthy}

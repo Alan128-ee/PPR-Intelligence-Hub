@@ -1,15 +1,15 @@
-"""Только подтверждённый ручной сбор. Одна очередь, общий несбрасываемый бюджет."""
+"""Подтверждённый параллельный ручной сбор с отдельным бюджетом каждой задачи."""
 import hashlib,json,re,traceback
 from datetime import date,datetime,timedelta,timezone
 from time import time
 from uuid import uuid4,uuid5,NAMESPACE_URL
 from urllib.parse import urlsplit
-from sqlalchemy import select
+from sqlalchemy import select,text
 from backend import db
 from backend.config import TOPICS,today,REDIS_URL
 from backend.models import Setting
 from backend.models_jobs import Job
-from backend.models_live import LiveCall,LiveBudget
+from backend.models_live import LiveBudget
 from backend.live_pilot import PilotClient,PilotDenied,lock_budget,MANUAL_RUN_LIMIT_MICRO,UncertainCall
 from backend.shared import fail
 
@@ -18,6 +18,7 @@ TARGET_CONFIRMED_PUBLICATIONS=15
 MAX_PUBLICATIONS=30
 MAX_WEB_ROUNDS=8
 MAX_SEARCH_QUERIES=32
+MAX_PENDING_PAID_JOBS=8
 
 RUSSIAN_MARKET_MARKERS=(
     'росси', 'russia', 'russian', 'rusia', 'ппр', 'petrol plus',
@@ -52,11 +53,12 @@ def enabled(d):
 def recovery_state(job):
     cp=job.checkpoint or {};payload=job.payload or {}
     try:
-        valid=(cp.get('version')==2 and type(cp['budget_start_micro']) is int and
+        valid=(cp.get('version') in (2,3) and type(cp['budget_start_micro']) is int and
             type(cp['budget_limit_micro']) is int and cp['budget_limit_micro']-cp['budget_start_micro']==MANUAL_RUN_LIMIT_MICRO and
             cp['budget_start_micro']>=0 and date.fromisoformat(payload['date_from'])<=date.fromisoformat(payload['date_to']) and
             all(isinstance(cp[k],list) and all(isinstance(v,str) for v in cp[k]) for k in ['seen','found','topics','completed','searched']) and
-            0<=job.counts.get('saved',0)<=30)
+            0<=job.counts.get('saved',0)<=30 and
+            (cp.get('version')==2 or type(cp.get('spent_micro')) is int and 0<=cp['spent_micro']<=MANUAL_RUN_LIMIT_MICRO))
     except (KeyError,TypeError,ValueError):valid=False
     interrupted=job.status in ('partial','failed') and (job.result.get('stop_reason')=='provider_error' or not valid)
     return {'checkpoint_valid':bool(valid),'can_resume':bool(interrupted and valid),'can_restart':bool(interrupted and not valid),
@@ -81,12 +83,8 @@ def enqueue_manual(start,end,replace_job_id=None,idempotency_key=None):
         if old:
             # Возвращаем карточку старой задачи с recovery, не ставим новую оплату в очередь.
             return old.id
-        if d.scalar(select(LiveCall.id).where(LiveCall.status=='reserved').limit(1)):
-            fail(409,'PAID_UNCERTAIN','Есть незавершённый вызов. Новые расходы заблокированы.')
         pending=list(d.scalars(select(Job).where(Job.paid.is_(True),Job.status.in_(['queued','running']))))
-        if len(pending)>=4:fail(429,'QUEUE_FULL','Очередь платного сбора заполнена.')
-        if d.scalar(select(Job.id).where(Job.paid.is_(True),Job.created>time()-30).limit(1)):
-            fail(429,'RATE_LIMITED','Подождите 30 секунд перед следующим запуском.')
+        if len(pending)>=MAX_PENDING_PAID_JOBS:fail(429,'QUEUE_FULL','Одновременно допускается не более восьми платных задач.')
         job=Job(id=str(uuid4()),dataset='DEMO',kind='manual_refresh',idempotency_key=key,paid=True,status='queued',stage='queued',
             created=time(),updated=time(),payload={'date_from':str(start),'date_to':str(end)},counts={},checkpoint={},result={},errors=[])
         d.add(job);identifier=job.id
@@ -128,14 +126,14 @@ def execute(identifier,client=None,source_http=None):
             flag=d.get(Setting,'manual_paid_enabled')
             return d.get(Job,identifier).cancellation_requested or not flag or not flag.value.get('enabled')
     def checkpoint(value):
-        return {**value,'version':2,'seen':sorted(seen),'found':sorted(found),'topics':sorted(topics_checked),'completed':sorted(completed),'searched':sorted(searched),'search_state':dict(search_state),'source_state':dict(source_state),'rejections':dict(rejections),'unverified':[unverified[key] for key in sorted(unverified)]}
+        return {**value,'version':3,'spent_micro':value.get('spent_micro',0),'seen':sorted(seen),'found':sorted(found),'topics':sorted(topics_checked),'completed':sorted(completed),'searched':sorted(searched),'search_state':dict(search_state),'source_state':dict(source_state),'rejections':dict(rejections),'unverified':[unverified[key] for key in sorted(unverified)]}
     def progress(stage):
         with db.Sessions.begin() as d:
             j=d.get(Job,identifier);j.checkpoint=checkpoint(j.checkpoint);j.stage=stage;j.counts=dict(counts);j.updated=time();j.lease_until=time()+600
     with db.Sessions.begin() as d:
         budget=lock_budget(d);job=d.get(Job,identifier)
         if not job or job.status!='queued' or job.cancellation_requested:return
-        if not enabled(d) or d.scalar(select(LiveCall.id).where(LiveCall.status=='reserved').limit(1)):
+        if not enabled(d):
             job.status=job.stage='failed';job.errors=['Платный запуск заблокирован.'];return
         job.status='running';job.stage='collecting';job.lease_until=time()+600
         start,end=job.payload['date_from'],job.payload['date_to'];run_limit=budget.charged_micro+MANUAL_RUN_LIMIT_MICRO
@@ -143,10 +141,11 @@ def execute(identifier,client=None,source_http=None):
             if not recovery_state(job)['checkpoint_valid']:
                 job.status=job.stage='failed';job.errors=['Повреждённый checkpoint: требуется новый ручной запуск.'];return
             run_limit=job.checkpoint['budget_limit_micro'];counts.update(job.counts)
-        else:job.checkpoint={'budget_start_micro':budget.charged_micro,'budget_limit_micro':run_limit,'version':2,'seen':[],'found':[],'topics':[],'completed':[],'searched':[]}
+        else:job.checkpoint={'budget_start_micro':budget.charged_micro,'budget_limit_micro':run_limit,'spent_micro':0,'version':3,'seen':[],'found':[],'topics':[],'completed':[],'searched':[]}
         saved_checkpoint=dict(job.checkpoint);budget.sealed=False;started=True
     try:
-        client=client or PilotClient(authorized=True,budget_limit_micro=run_limit,kind_prefix='manual')
+        client=client or PilotClient(authorized=True,kind_prefix='manual',job_id=identifier,
+            run_limit_micro=MANUAL_RUN_LIMIT_MICRO)
         seen=set(saved_checkpoint.get('seen',[]));found=set(saved_checkpoint.get('found',[]));topics_checked=set(saved_checkpoint.get('topics',[]));completed=set(saved_checkpoint.get('completed',[]));searched=set(saved_checkpoint.get('searched',[]))
         deepseek_only=source_http is None
         from backend.models import Source
@@ -407,16 +406,27 @@ def execute(identifier,client=None,source_http=None):
                 'source_content_hash':fingerprint,'event_key':event_key,'evidence':[{'id':'source','url':url,'name':parsed.hostname,'date':day.isoformat(),'claim':validated.summary}],
                 'analysis':{'conclusion':'Подтверждённый фрагмент: '+validated.summary,'scores':list(validated.scores),
                 'limitations':'Один источник. Независимого подтверждения нет. Дополнительные выводы и сроки не подтверждены.'}}
+            persisted=False
             with db.Sessions.begin() as d:
-                record=d.get(Setting,'live_pilot_news');values=list(record.value.get('items',[])) if record else []
-                values=[v for v in values if v['id']!=event['id']];values.append(event)
-                d.merge(Setting(key='live_pilot_news',value={'items':values,'coverage':'Ручной ограниченный сбор; отсутствие данных не означает отсутствие событий.'}))
-                counts['saved']+=1;completed.add(url);seen.add(url)
-                confirmed_by_topic[actual_topic]+=1;counts['saved_'+actual_topic]=confirmed_by_topic[actual_topic]
-                topics_checked.add(actual_topic);counts['topics']=len(topics_checked)
+                if d.bind.dialect.name=='postgresql':d.execute(text('SELECT pg_advisory_xact_lock(901908)'))
+                record=d.scalar(select(Setting).where(Setting.key=='live_pilot_news').with_for_update())
+                values=list(record.value.get('items',[])) if record else []
+                duplicate=any(v.get('source_content_hash')==fingerprint or
+                    event_key and (v.get('event_key') or duplicate_event_key(v.get('title')))==event_key or
+                    normalize(v.get('summary',''))==normalize(validated.summary) and v.get('publication_date')==day.isoformat()
+                    for v in values)
+                if duplicate:counts['duplicates']+=1
+                else:
+                    values=[v for v in values if v['id']!=event['id']];values.append(event)
+                    d.merge(Setting(key='live_pilot_news',value={'items':values,'coverage':'Ручной ограниченный сбор; отсутствие данных не означает отсутствие событий.'}))
+                    counts['saved']+=1;persisted=True
+                    confirmed_by_topic[actual_topic]+=1;counts['saved_'+actual_topic]=confirmed_by_topic[actual_topic]
+                    topics_checked.add(actual_topic);counts['topics']=len(topics_checked)
+                completed.add(url);seen.add(url)
                 unverified.pop(url,None);counts['unverified']=len(unverified)
                 j=d.get(Job,identifier);j.checkpoint=checkpoint(j.checkpoint);j.counts=dict(counts)
-            with db.Sessions.begin() as d:dataset(d)
+            if persisted:
+                with db.Sessions.begin() as d:dataset(d)
             progress('persisting')
         for entry in candidates():
             try:process(entry)
@@ -449,7 +459,7 @@ def execute(identifier,client=None,source_http=None):
                 reasons={'date_missing':'Дата публикации не подтверждена','fetch_date':'DeepSeek Fetch получил страницу, но дата не подтверждена','fetch_date_conflict':'Дата DeepSeek и дата текста страницы противоречат друг другу','provider_fetch_error':'DeepSeek Fetch временно недоступен; требуется альтернативный источник','analysis_provider_error':'Анализ DeepSeek временно недоступен; публикация не подтверждена','fetch_content':'DeepSeek Fetch не вернул проверяемый текст страницы','fetch_schema':'Ответ DeepSeek Fetch не соответствует схеме','date_outside_period':'Дата вне выбранного периода','analysis_invalid':'Схема, тема, ссылка или цитата анализа не прошла проверку','foreign_market_relevance_missing':'Иностранная публикация не содержит проверяемой связи с российским рынком или бизнесом ППР','unsafe_url':'Небезопасный URL','unapproved_host':'Домен не разрешён','article_missing':'На странице не найден материал статьи','title_missing':'Не подтверждён заголовок','article_format':'Неподдерживаемый формат страницы','robots_denied':'Чтение запрещено robots.txt','access_restricted':'Доступ ограничен источником','empty_content':'Нет текста публикации','timeout':'Таймаут страницы','network':'Страница недоступна','unsafe_dns':'Небезопасный DNS-адрес','encoding':'Кодировка источника не подтверждена','crawl_policy':'Источник требует слишком редких запросов для текущего запуска'}
                 def explain(key):return reasons.get(key,'Источник ответил HTTP '+key[5:] if key.startswith('http_') else 'Ошибка чтения источника: '+key)
                 pending=[{**item,'reason':explain(item['reason'])} for item in unverified.values()]
-                j.result={'mode':'LIVE','discovery_mode':'deepseek_web_only' if source_http is None else 'fixture_legacy','rejection_reasons':[{'reason':explain(key),'count':value} for key,value in sorted(rejections.items())],'unverified_candidates':pending,'source_failures':[{'source_id':key,'reason':explain(value.get('error'))} for key,value in source_state.items() if value.get('error')],'topics_checked':counts['topics'],'warnings':(['Запросы с неизвестным исходом пропущены без повторной оплаты: '+str(counts.get('uncertain',0))] if counts.get('uncertain',0) else []),'stop_reason':stop_reason,'stop_message':{'target_reached':'Подтверждено 15 уникальных публикаций — целевой объём запуска достигнут.','search_exhausted':'DeepSeek исчерпал полезные уникальные направления; поиск завершён без новых подтверждённых URL.','minimum_not_reached':'После ограниченного поиска подтверждено меньше пяти публикаций; непроверенные кандидаты сохранены отдельно.','sources_exhausted':'Исчерпан ограниченный план поиска; полнота интернета не гарантируется.','cancelled':'Сбор отменён или доступ отозван.','budget_exhausted':'Остатка бюджета $0.50 недостаточно для следующего запроса.','provider_error':'Сбор остановлен из-за ошибки провайдера; результаты сохранены.'}[stop_reason],'budget_usd':0.50,'spent_usd':max(0,budget.charged_micro-j.checkpoint.get('budget_start_micro',0))/1000000};j.payload={'date_from':start,'date_to':end};j.updated=time();j.lease_until=None
+                j.result={'mode':'LIVE','discovery_mode':'deepseek_web_only' if source_http is None else 'fixture_legacy','rejection_reasons':[{'reason':explain(key),'count':value} for key,value in sorted(rejections.items())],'unverified_candidates':pending,'source_failures':[{'source_id':key,'reason':explain(value.get('error'))} for key,value in source_state.items() if value.get('error')],'topics_checked':counts['topics'],'warnings':(['Запросы с неизвестным исходом пропущены без повторной оплаты: '+str(counts.get('uncertain',0))] if counts.get('uncertain',0) else []),'stop_reason':stop_reason,'stop_message':{'target_reached':'Подтверждено 15 уникальных публикаций — целевой объём запуска достигнут.','search_exhausted':'DeepSeek исчерпал полезные уникальные направления; поиск завершён без новых подтверждённых URL.','minimum_not_reached':'После ограниченного поиска подтверждено меньше пяти публикаций; непроверенные кандидаты сохранены отдельно.','sources_exhausted':'Исчерпан ограниченный план поиска; полнота интернета не гарантируется.','cancelled':'Сбор отменён или доступ отозван.','budget_exhausted':'Остатка бюджета $0.50 недостаточно для следующего запроса.','provider_error':'Сбор остановлен из-за ошибки провайдера; результаты сохранены.'}[stop_reason],'budget_usd':0.50,'spent_usd':max(0,(j.checkpoint or {}).get('spent_micro',0))/1000000};j.payload={'date_from':start,'date_to':end};j.updated=time();j.lease_until=None
                 previous_pending=d.get(Setting,'live_unverified_candidates');items=list(previous_pending.value.get('items',[])) if previous_pending else []
                 known={item.get('url'):item for item in items if isinstance(item,dict) and item.get('url')}
                 for item in pending:known[item['url']]={**item,'job_id':identifier,'date_from':start,'date_to':end,'status':'unverified'}
@@ -465,8 +475,11 @@ def resume_manual(identifier):
             fail(409,'NOT_RESUMABLE','Задача не требует продолжения после сбоя.')
         if not enabled(d) or not recovery_state(job)['can_resume']:
             fail(409,'NOT_RESUMABLE','Нет безопасного checkpoint; прежнюю задачу нельзя продолжить автоматически.')
-        if budget.charged_micro>=job.checkpoint['budget_limit_micro']:fail(409,'BUDGET_EXHAUSTED','Бюджет исходной задачи исчерпан.')
-        if d.scalar(select(Job.id).where(Job.paid.is_(True),Job.status.in_(['running','queued']))):fail(409,'BUSY','Другая платная задача активна.')
+        spent=(job.checkpoint or {}).get('spent_micro')
+        if spent is None:
+            spent=round(float((job.result or {}).get('spent_usd',0))*1000000)
+            job.checkpoint={**job.checkpoint,'spent_micro':spent,'version':3}
+        if spent>=MANUAL_RUN_LIMIT_MICRO:fail(409,'BUDGET_EXHAUSTED','Бюджет исходной задачи исчерпан.')
         job.status=job.stage='queued';job.errors=[];job.cancellation_requested=False
     from backend.workers import manual_refresh
     try:manual_refresh.apply_async(args=[identifier],queue='manual-live',retry=False)

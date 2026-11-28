@@ -2,6 +2,7 @@ from source_http_helper import FakeSourceHttp
 import json
 from datetime import date
 import pytest
+from sqlalchemy import select
 from backend import db
 from backend.models import Setting,Event
 from backend.models_live import LiveBudget
@@ -213,6 +214,47 @@ def test_new_full_refresh_click_creates_new_job_but_same_request_is_idempotent(c
     second=client.post('/api/news/refresh',json={**common,'idempotency_key':'button-click-2'},headers=headers)
     assert second.status_code==202 and second.json()['job_id']!=first.json()['job_id']
     assert len(dispatched)==2
+
+
+def test_parallel_full_and_period_launches_are_independent(client,monkeypatch):
+    from backend import manual_live,workers
+    from backend.models_jobs import Job
+    from backend.models_live import LiveCall
+    from time import time
+    monkeypatch.setattr(manual_live,'REDIS_URL','redis://fixture')
+    dispatched=[]
+    monkeypatch.setattr(workers.manual_refresh,'apply_async',lambda **kw:dispatched.append(kw))
+    with db.Sessions.begin() as d:
+        d.add(Setting(key='manual_paid_enabled',value={'enabled':True}))
+        d.add(Setting(key='provider:deepseek',value={'encrypted_secret':'fixture'}))
+        d.add(LiveCall(id='another-job-in-flight',kind='manual:search',status='reserved',reserved_micro=750,
+            charged_micro=750,created=time(),result={},usage={}))
+        d.get(LiveBudget,1).charged_micro=750
+    headers={'Origin':'http://127.0.0.1:3000'}
+    full=client.post('/api/news/refresh',json={'mode':'LIVE','initial_load':True,'confirm_paid':True,
+        'idempotency_key':'parallel-full'},headers=headers)
+    period=client.post('/api/news/refresh',json={'mode':'LIVE','date_from':'2026-11-20','date_to':'2026-11-28',
+        'confirm_paid':True,'idempotency_key':'parallel-period'},headers=headers)
+    assert full.status_code==202 and period.status_code==202
+    assert full.json()['job_id']!=period.json()['job_id'] and len(dispatched)==2
+    repeated=client.post('/api/news/refresh',json={'mode':'LIVE','date_from':'2026-11-20','date_to':'2026-11-28',
+        'confirm_paid':True,'idempotency_key':'parallel-period'},headers=headers)
+    assert repeated.json()['job_id']==period.json()['job_id'] and len(dispatched)==2
+    first=client.get('/api/jobs/'+full.json()['job_id']).json()
+    second=client.get('/api/jobs/'+period.json()['job_id']).json()
+    assert first['status']==second['status']=='queued'
+    assert first['run_budget_usd']==second['run_budget_usd']==0.5
+    assert (first['date_from'],first['date_to'])!= (second['date_from'],second['date_to'])
+    with db.Sessions() as d:
+        assert len(list(d.scalars(select(Job).where(Job.status=='queued',Job.paid.is_(True)))))==2
+
+
+def test_manual_worker_has_bounded_parallel_concurrency():
+    from pathlib import Path
+    compose=Path('compose.yaml').read_text(encoding='utf-8')
+    cloud=Path('compose.codespaces.yaml').read_text(encoding='utf-8')
+    assert '--pool=threads' in compose and '--concurrency=4' in compose
+    assert 'manual-worker:' in cloud and 'mem_limit: 1024m' in cloud and 'cpus: 1.0' in cloud
 
 
 def test_atomic_saved_checkpoint_survives_projection_failure(client,monkeypatch):
