@@ -42,7 +42,7 @@ export function Dashboard() {
 
   return <main id="main" tabIndex={-1} className="dashboard-page">
     <section className="dashboard-hero" aria-labelledby="dashboard-title"><p className="dashboard-eyebrow">РЫНОЧНАЯ АНАЛИТИКА</p>
-      <h1 id="dashboard-title">ППР Intelligence Hub</h1><p className="dashboard-lead">Обзор новостей рынка, конкурентов и законодательства для сотрудников ППР</p>
+      <h1 id="dashboard-title">ППР Пульс</h1><p className="dashboard-lead">Обзор новостей рынка, конкурентов и законодательства для сотрудников ППР</p>
       <div className="dashboard-refresh-row"><label className="dashboard-mode">Режим сбора<select value={mode} onChange={event => { setSelectedMode(event.target.value as 'DEMO'|'LIVE'); setConfirmPaid(false); }}><option value="DEMO">DEMO — без платных запросов</option><option value="LIVE">DeepSeek — платный ручной сбор</option></select></label>
         <button disabled={refresh.busy || blocked} onClick={refresh.run}>Полное обновление</button>
         <button onClick={() => setPeriodOpen(value => !value)} aria-expanded={periodOpen}>Обновление за период</button></div>

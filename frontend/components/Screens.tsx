@@ -87,8 +87,8 @@ function Sources() {
     <label>Фильтр по теме<select value={filter} onChange={event => setFilter(event.target.value)}><option value="">Все темы</option><TopicOptions /></select></label>
     <Result state={source}>{value => { const items = value.items.filter(item => !filter || item.topic === filter); return items.length ?
       <div className="table-wrap"><table><thead><tr><th>Источник</th><th>Тема</th><th>Статус и условия</th></tr></thead><tbody>{items.map(item => <tr key={item.id}>
-        <td>{item.name}<br />{item.section_url.startsWith('https://') || item.section_url.startsWith('http://') ? <a href={item.section_url} rel="noreferrer">Адрес</a> : <span className="meta">Локальная публикация</span>}</td>
-        <td>{topicName(item.topic)}</td><td>{item.enabled ? 'Включен' : 'Отключен'} · {item.access_policy}</td></tr>)}</tbody></table></div> : <p>Источников по фильтру нет.</p>; }}</Result></>;
+        <td data-label="Источник">{item.name}<br />{item.section_url.startsWith('https://') || item.section_url.startsWith('http://') ? <a href={item.section_url} rel="noreferrer">Адрес</a> : <span className="meta">Локальная публикация</span>}</td>
+        <td data-label="Тема">{topicName(item.topic)}</td><td data-label="Статус и условия">{item.enabled ? 'Включен' : 'Отключен'} · {item.access_policy}</td></tr>)}</tbody></table></div> : <p>Источников по фильтру нет.</p>; }}</Result></>;
 }
 
 function TopicFeed({ section }: { section: string }) {
@@ -101,10 +101,10 @@ function TopicFeed({ section }: { section: string }) {
       const items = value.items.filter(item => { const day = calendar ? item.calendar?.date : item.publication_date;
         return day && (!dates.get('from') || day >= dates.get('from')!) && (!dates.get('to') || day <= dates.get('to')!); });
       return items.length ? <div className="table-wrap"><table><thead><tr><th>Дата</th><th>Событие</th><th>{calendar ? 'Тип и статус' : 'Условия и сопоставимость'}</th><th>Подтверждение</th></tr></thead><tbody>
-        {items.map(item => <tr key={item.id}><td>{calendar ? item.calendar?.date : item.publication_date}</td><td><Link href={`/news/${item.id}`}>{item.title}</Link></td>
-          <td>{calendar ? <>{dateType(item.calendar!.date_type)} · {item.calendar!.law_status === 'published' ? 'Опубликовано' : 'Статус неизвестен'}</> :
+        {items.map(item => <tr key={item.id}><td data-label="Дата">{calendar ? item.calendar?.date : item.publication_date}</td><td data-label="Событие"><Link href={`/news/${item.id}`}>{item.title}</Link></td>
+          <td data-label={calendar ? 'Тип и статус' : 'Условия и сопоставимость'}>{calendar ? <>{dateType(item.calendar!.date_type)} · {item.calendar!.law_status === 'published' ? 'Опубликовано' : 'Статус неизвестен'}</> :
             <>{item.comparison?.confirmed ?? 'Нет данных.'}<br/>Тариф: {item.comparison?.tariff ?? 'неизвестен'} · Покрытие: {item.comparison?.coverage ?? 'неизвестно'}</>}</td>
-          <td>{item.evidence.map(entry => <p key={entry.id}><a href={entry.url}>{entry.name}</a> · {entry.date}</p>)}</td></tr>)}
+          <td data-label="Подтверждение">{item.evidence.map(entry => <p key={entry.id}><a href={entry.url}>{entry.name}</a> · {entry.date}</p>)}</td></tr>)}
       </tbody></table></div> : <p>По выбранным датам подтверждённых событий нет.</p>;
     }}</Result></>;
 }

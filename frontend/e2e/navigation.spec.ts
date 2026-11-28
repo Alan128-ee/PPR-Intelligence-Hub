@@ -8,7 +8,8 @@ test('маршруты, учебные данные и навигация без
     return route.abort();
   });
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'ППР Intelligence Hub' })).toBeVisible();
+  await expect(page).toHaveTitle('ППР Пульс');
+  await expect(page.getByRole('heading', { name: 'ППР Пульс' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Учебный обзор стоимости топлива' })).toBeVisible();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'К содержанию' })).toBeFocused();

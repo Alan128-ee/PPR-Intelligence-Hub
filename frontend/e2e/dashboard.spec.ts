@@ -22,7 +22,8 @@ test('главная: обновления работают в DEMO, LIVE тре
   await page.route('**/api/jobs/*', route => { const id = route.request().url().split('/').at(-1); return route.fulfill({ json: jobs.find(item => item.id === id) }); });
 
   await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'ППР Intelligence Hub' })).toBeVisible();
+  await expect(page).toHaveTitle('ППР Пульс');
+  await expect(page.getByRole('heading', { name: 'ППР Пульс' })).toBeVisible();
   await expect(page.getByRole('link', { name: 'Учебное изменение расходов на дизель' }).first()).toBeVisible();
 
   await page.getByRole('button', { name: 'Полное обновление' }).click();
