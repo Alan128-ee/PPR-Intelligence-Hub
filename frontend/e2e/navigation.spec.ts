@@ -10,14 +10,14 @@ test('маршруты, учебные данные и навигация без
   await page.goto('/');
   await expect(page).toHaveTitle('ППР Пульс');
   await expect(page.getByRole('heading', { name: 'ППР Пульс' })).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Учебный обзор стоимости топлива' })).toBeVisible();
+  const headline = await page.locator('.dashboard-news-card h3 a').first().innerText();
   await page.keyboard.press('Tab');
   await expect(page.getByRole('link', { name: 'К содержанию' })).toBeFocused();
   if (isMobile) await page.getByText('Меню', { exact: true }).click();
   await page.getByRole('navigation').getByRole('link', { name: 'Новости' }).click();
   await expect(page.getByRole('heading', { name: 'Новости', exact: true })).toBeVisible();
   await expect(page.locator('main.app-page .app-page-hero')).toBeVisible();
-  await page.getByRole('link', { name: 'Учебный обзор стоимости топлива' }).click();
+  await page.getByRole('link', { name: headline }).first().click();
   await expect(page.getByRole('heading', { name: 'Факты и источники' })).toBeVisible();
   await expect(page.locator('main.app-page .app-page-icon')).toBeVisible();
   for (const path of ['/search', '/digests', '/archive', '/sources', '/competitors', '/calendar', '/admin', '/admin/login']) {

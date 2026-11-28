@@ -11,7 +11,7 @@ test('главная: обновления работают в DEMO, LIVE тре
   const refreshes: Record<string, unknown>[] = [];
   const jobs: Record<string, unknown>[] = [];
   await page.route('**/api/status', route => route.fulfill({ json: { mode: 'DEMO', paid_enabled: true, run_budget_usd: 0.5, max_publications_per_run: 30, topics: {}, today: '2026-11-26', last_refresh: null } }));
-  await page.route('**/api/news?*', route => route.fulfill({ json: { items: [event], total: 1, coverage: 'fixture', counts: { company: 1, fuel: 2, competitors: 1, law: 1 } } }));
+  await page.route(/\/api\/news\?.*$/, route => route.fulfill({ json: { items: [event], total: 1, coverage: 'fixture', counts: { company: 1, fuel: 2, competitors: 1, law: 1 } } }));
   await page.route('**/api/news/refresh', async route => {
     refreshes.push(route.request().postDataJSON());
     const id = `job-${refreshes.length}`;
