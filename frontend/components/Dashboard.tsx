@@ -1,11 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ArrowRight, Building2, Fuel, Scale, UsersRound } from 'lucide-react';
 import { api, json, type EventRecord, type News, type Status } from '../services/api';
 import { Result, topicName, topics, useEndpoint } from './common';
-import { JobPanel, useAction } from './jobs';
+import { useAction } from './jobs';
+import { jobFinishedEvent, rememberJob } from './jobPersistence';
 
 const icons = { company: Building2, fuel: Fuel, competitors: UsersRound, law: Scale };
 const topicDescriptions = { company: 'Новости компании', fuel: 'Цены и тенденции', competitors: 'Продукты и сервисы', law: 'Регулирование отрасли' };
@@ -31,13 +32,13 @@ export function Dashboard() {
   const [periodOpen, setPeriodOpen] = useState(false);
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [jobIds, setJobIds] = useState<string[]>([]);
   const mode = selectedMode ?? status.data?.mode ?? 'DEMO';
   const blocked = mode === 'LIVE' && (!status.data?.paid_enabled || !confirmPaid);
-  const remember = (result: { job_id: string }) => { setJobIds(items => items.includes(result.job_id) ? items : [...items, result.job_id]); setConfirmPaid(false); return result; };
+  const remember = (result: { job_id: string }) => { rememberJob(result.job_id); setConfirmPaid(false); return result; };
   const rangeRefresh = useAction(() => api<{ job_id: string }>('news/refresh', json({ date_from: from, date_to: to || from, mode, confirm_paid: confirmPaid, idempotency_key: crypto.randomUUID() })).then(remember));
   const refresh = useAction(() => api<{ job_id: string }>('news/refresh', json({ initial_load: true, mode, confirm_paid: confirmPaid, idempotency_key: crypto.randomUUID() })).then(remember));
   const refreshData = () => { news.retry(); status.retry(); };
+  useEffect(() => { window.addEventListener(jobFinishedEvent, refreshData); return () => window.removeEventListener(jobFinishedEvent, refreshData); });
 
   return <main id="main" tabIndex={-1} className="dashboard-page">
     <section className="dashboard-hero" aria-labelledby="dashboard-title"><p className="dashboard-eyebrow">РЫНОЧНАЯ АНАЛИТИКА</p>
@@ -51,7 +52,6 @@ export function Dashboard() {
         {!status.data?.paid_enabled && <p role="status">Платный сбор недоступен: проверьте подключение ключа, очередь и остаток лимита.</p>}</div>}
       {(refresh.error || rangeRefresh.error) && <p className="dashboard-action-error" role="alert">{refresh.error ?? rangeRefresh.error}</p>}
     </section>
-    {jobIds.length > 0 && <section className="dashboard-job" aria-label="Состояние обновления">{jobIds.map(id => <JobPanel id={id} onDone={refreshData} key={id} />)}</section>}
     <Result state={news}>{data => { const important = data.items.find(item => item.important); return <>
       <section className="dashboard-topics" aria-label="Темы новостей">{Object.entries(topics).map(([key, label]) => { const Icon = icons[key as keyof typeof icons]; return <Link href={`/news?topic=${key}`} className="dashboard-topic-card" key={key}><span className="dashboard-topic-title">{label}</span><span className="dashboard-topic-icon"><Icon aria-hidden size={22} strokeWidth={1.5} /></span><strong>{data.counts[key] ?? 0}</strong><span className="dashboard-topic-description">{topicDescriptions[key as keyof typeof topicDescriptions]}</span></Link>; })}</section>
       <div className="dashboard-content-grid"><section className="dashboard-latest"><div className="dashboard-section-heading"><h2>Последние события</h2><Link href="/news">Все новости <ArrowRight aria-hidden size={15} /></Link></div><div className="dashboard-news-list">{data.items.length ? data.items.slice(0, 3).map(item => <NewsCard item={item} key={item.id} />) : <p>За выбранный период событий нет.</p>}</div></section>

@@ -9,13 +9,17 @@ const event = {
 
 test('главная: обновления работают в DEMO, LIVE требует подтверждения', async ({ page }, testInfo) => {
   const refreshes: Record<string, unknown>[] = [];
+  const jobs: Record<string, unknown>[] = [];
   await page.route('**/api/status', route => route.fulfill({ json: { mode: 'DEMO', paid_enabled: true, run_budget_usd: 0.5, max_publications_per_run: 30, topics: {}, today: '2026-11-26', last_refresh: null } }));
   await page.route('**/api/news?*', route => route.fulfill({ json: { items: [event], total: 1, coverage: 'fixture', counts: { company: 1, fuel: 2, competitors: 1, law: 1 } } }));
   await page.route('**/api/news/refresh', async route => {
     refreshes.push(route.request().postDataJSON());
-    await route.fulfill({ status: 202, json: { job_id: `job-${refreshes.length}` } });
+    const id = `job-${refreshes.length}`;
+    jobs.unshift({ id, paid: false, status: 'ready', stage: 'ready', counts: { found: refreshes.length + 1, saved: 1 }, progress: 100, result: {}, errors: [] });
+    await route.fulfill({ status: 202, json: { job_id: id } });
   });
-  await page.route('**/api/jobs/*', route => route.fulfill({ json: { id: 'job-1', paid: false, status: 'ready', stage: 'ready', counts: { saved: 1 }, progress: 100, result: {}, errors: [] } }));
+  await page.route('**/api/jobs', route => route.fulfill({ json: { items: jobs } }));
+  await page.route('**/api/jobs/*', route => { const id = route.request().url().split('/').at(-1); return route.fulfill({ json: jobs.find(item => item.id === id) }); });
 
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'ППР Intelligence Hub' })).toBeVisible();
@@ -24,6 +28,7 @@ test('главная: обновления работают в DEMO, LIVE тре
   await page.getByRole('button', { name: 'Полное обновление' }).click();
   await expect.poll(() => refreshes.length).toBe(1);
   expect(refreshes[0]).toMatchObject({ mode: 'DEMO', confirm_paid: false, initial_load: true });
+  await expect(page.getByLabel('Активные проверки').getByText('Задача job-1')).toBeVisible();
 
   await page.getByRole('button', { name: 'Обновление за период' }).click();
   await page.getByLabel('Дата начала обновления').fill('2026-11-01');
@@ -31,6 +36,15 @@ test('главная: обновления работают в DEMO, LIVE тре
   await page.getByRole('button', { name: 'Запустить обновление' }).click();
   await expect.poll(() => refreshes.length).toBe(2);
   expect(refreshes[1]).toMatchObject({ mode: 'DEMO', confirm_paid: false, date_from: '2026-11-01', date_to: '2026-11-10' });
+  await expect(page.getByLabel('Активные проверки').getByText('Задача job-2')).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByLabel('Активные проверки').getByText('Задача job-1')).toBeVisible();
+  await expect(page.getByLabel('Активные проверки').getByText('Задача job-2')).toBeVisible();
+  await page.goto('/news');
+  await expect(page.getByLabel('Активные проверки').getByText('Результат:').first()).toBeVisible();
+  expect(refreshes).toHaveLength(2);
+  await page.goto('/');
 
   await page.getByLabel('Режим сбора').selectOption('LIVE');
   await expect(page.getByRole('button', { name: 'Полное обновление' })).toBeDisabled();
