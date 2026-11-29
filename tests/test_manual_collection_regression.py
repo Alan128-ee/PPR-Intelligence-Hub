@@ -20,6 +20,16 @@ def response(claim=CLAIM):
     return {'choices':[{'finish_reason':'stop','message':{'content':json.dumps({'type':'json_object','output':{'topic':'law','summary':claim,'evidence_ids':['source'],'scores':dict(zip(SCORE_KEYS,[5]*5))}})}}]}
 
 
+def rich_response(fact=CLAIM):
+    value={'topic':'law','summary':'Событие требует оценки влияния на процессы ППР.','factual_basis':[fact],
+        'causes':'Публикация описывает непосредственный контекст события.','impact_ppr':'Возможен сценарий изменения внутренних процессов ППР; это предположение.',
+        'impact_clients':'Возможное влияние на клиентов требует отдельной проверки.','risks':'Риск — принять решение без дополнительного подтверждения.',
+        'opportunities':'Возможность — заранее проверить затронутые процессы.','consequences':'Последствия зависят от развития события и пока не подтверждены.',
+        'recommendations':'Проверить первичный источник и назначить владельца мониторинга.','assumptions':'Все выводы о ППР являются сценариями.',
+        'limitations':'Один источник; независимого подтверждения нет.','evidence_ids':['source'],'scores':[5,5,5,5,5]}
+    return {'choices':[{'finish_reason':'stop','message':{'content':json.dumps(value)}}]}
+
+
 def prepare():
     with db.Sessions.begin() as d:
         d.add(Setting(key='manual_paid_enabled',value={'enabled':True}))
@@ -90,6 +100,14 @@ def test_ready_legacy_analysis_is_used_without_model_call(client):
         def request(self,*_):raise AssertionError('Cached analysis must not call provider')
     topic,value=analyze(NoCalls(),date(2026,11,18),CONTENT)
     assert topic=='law' and value.summary==CLAIM
+
+
+def test_rich_analysis_is_grounded_and_keeps_inferences_separate():
+    topic,value=parse_analysis(rich_response(),CONTENT)
+    assert topic=='law' and value.details['factual_basis']==[CLAIM]
+    assert 'предположение' in value.details['impact_ppr']
+    with pytest.raises(ValueError,match='analysis_unsupported_fact'):
+        parse_analysis(rich_response('Факт, которого в публикации нет.'),CONTENT)
 
 
 @pytest.mark.parametrize('bad',['quote','evidence','score','unknown_field'])

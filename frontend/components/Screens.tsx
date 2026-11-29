@@ -129,7 +129,7 @@ function EventDetail({ id }: { id: string }) {
   const versions = useEndpoint<{ items: EventRecord[] }>(`news/${encodeURIComponent(id)}/versions`);
   return <Result state={state}>{event => <><p className="meta">{topicName(event.topic)} · <time>{event.publication_date}</time> · Версия {event.version} · {event.score}/100</p><h2>{event.title}</h2><p>{event.summary}</p>
     <h2>Факты и источники</h2><ul>{event.evidence.map(item => <li key={item.id}><a href={item.url}>{item.name}</a> · {item.date}. {item.claim}</li>)}</ul>
-    <h2>Аналитика</h2>{Object.entries(event.analysis).filter(([key, value]) => key !== 'provenance' && typeof value === 'string').map(([key, value]) => <p key={key}>{String(value)}</p>)}
+    <h2>Аналитика</h2><dl>{([['causes','Причины и контекст'],['impact_ppr','Влияние на ППР'],['impact_clients','Влияние на клиентов'],['risks','Риски'],['opportunities','Возможности'],['consequences','Последствия'],['recommendations','Практические рекомендации'],['assumptions','Предположения'],['limitations','Ограничения']] as const).map(([key,label]) => <div key={key}><dt>{label}</dt><dd>{event.analysis[key] ?? 'Недостаточно данных в публикации.'}</dd></div>)}</dl>
     <details><summary>История версий</summary><Result state={versions}>{value => <ul>{value.items.map(item => <li key={item.version}>Версия {item.version} · {item.title} · {item.summary}</li>)}</ul>}</Result></details></>}</Result>;
 }
 
@@ -138,7 +138,7 @@ function DigestDetail({ id }: { id: string }) {
   const task = useAction(() => api<{ job_id: string }>(`digests/${encodeURIComponent(id)}/export`, json({ formats: ['html','pptx'] })));
   return <Result state={state}>{value => <><p>{value.date_from} — {value.date_to}. Версия {value.version}.</p><div className="buttons">{value.formats.map(format => <a key={format} href={`/api/digests/${value.id}/files/${format}`}>Скачать {format.toUpperCase()}</a>)}
     <button disabled={task.busy} onClick={task.run}>Собрать оба формата</button></div>{task.error && <p role="alert">{task.error}</p>}{task.result && <JobPanel id={task.result.job_id} onDone={state.retry} />}
-    <h2>События выпуска</h2><EventList events={value.events ?? []} /></>}</Result>;
+    {value.overall_analysis && <><h2>Общая аналитика</h2><dl><dt>Тенденции</dt><dd>{value.overall_analysis.trends}</dd><dt>Взаимосвязи</dt><dd>{value.overall_analysis.relationships}</dd><dt>Стратегические выводы для ППР</dt><dd>{value.overall_analysis.strategic_conclusions}</dd><dt>Рекомендации</dt><dd>{value.overall_analysis.recommendations}</dd></dl></>}<h2>События выпуска</h2><EventList events={value.events ?? []} /></>}</Result>;
 }
 
 export function Detail({ section, id }: { section: string; id: string }) {

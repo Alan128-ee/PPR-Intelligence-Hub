@@ -59,6 +59,26 @@ def template_for(database):
     return store_blob(data, 'templates', 'pptx')
 
 
+def overall_analysis(events):
+    """Сводка из сохранённых анализов: без нового ИИ-вызова и новых фактов."""
+    if not events:
+        return {'trends':'Подтверждённых событий за период нет.','relationships':'Взаимосвязи не определены.','strategic_conclusions':'Стратегические выводы невозможны без данных.','recommendations':'Продолжить проверку источников.'}
+    topics=[]
+    for event in events:
+        if event['topic'] not in topics:topics.append(event['topic'])
+    parts=[]
+    for topic in topics:
+        selected=[event for event in events if event['topic']==topic]
+        signals=[event.get('analysis',{}).get('consequences') for event in selected]
+        signals=[value for value in signals if value and not value.startswith('Не определено')]
+        parts.append(f'{TOPICS[topic]}: {len(selected)} событий'+(f'; {signals[0]}' if signals else '.'))
+    recs=[]
+    for event in events:
+        value=event.get('analysis',{}).get('recommendations')
+        if value and value not in recs and not value.startswith('Не определено'):recs.append(value)
+    return {'trends':' '.join(parts),'relationships':('События затрагивают направления: '+', '.join(TOPICS[t] for t in topics)+'. Причинная связь источниками не подтверждена.' if len(topics)>1 else 'Подтверждённой причинной связи между событиями не установлено.'),'strategic_conclusions':'Приоритет наблюдения определяется сохранёнными оценками влияния; выводы являются аналитической интерпретацией, а не подтверждёнными фактами.','recommendations':' '.join(recs[:5]) or 'Сверить события с владельцами затронутых продуктов и продолжить мониторинг.'}
+
+
 def snapshot_for(database, payload):
     start, end = map(date.fromisoformat, (payload['date_from'], payload['date_to']))
     config = {key: payload[key] for key in ('date_from', 'date_to', 'topics', 'max_events', 'detail')}
@@ -67,7 +87,7 @@ def snapshot_for(database, payload):
         Event.topic.in_(config['topics']), Event.publication_date.between(start, end)).order_by(Event.score.desc(),
         Event.publication_date.desc(), Event.id).limit(config['max_events'])).all()
     events = [event_record(event) for event in ranked]
-    snapshot = {**config, 'mode': dataset(database), 'events': events, 'template': template_for(database), 'coverage': 'Сохранённые LIVE-публикации, покрытие ограничено.' if dataset(database)=='LIVE' else 'Учебный набор, покрытие ограничено.',
+    snapshot = {**config, 'mode': dataset(database), 'events': events, 'template': template_for(database), 'coverage': 'Сохранённые LIVE-публикации, покрытие ограничено.' if dataset(database)=='LIVE' else 'Учебный набор, покрытие ограничено.', 'overall_analysis':overall_analysis(events),
                 'important': [item['id'] for item in events if item['important']][:5], 'schema_version': 1,
                 'public_origin': PUBLIC_ORIGIN, 'render_version': 2}
     checksum = digest_hash(snapshot)
@@ -83,6 +103,7 @@ def snapshot_for(database, payload):
 
 
 def render_html(snapshot, version, checksum):
+    snapshot={**snapshot,'overall_analysis':snapshot.get('overall_analysis',overall_analysis(snapshot.get('events',[])))}
     return env.get_template('digest.html').render(snapshot=snapshot, version=version, checksum=checksum, topics=TOPICS,
                                                 public_origin='' if snapshot.get('mode')=='LIVE' else snapshot.get('public_origin', PUBLIC_ORIGIN)).encode()
 
@@ -143,9 +164,7 @@ def render_pptx(snapshot, version, checksum):
             fill_text(item, f'{event["publication_date"]} · {event["score"]}/100 · версия {event["version"]}', 0.65, 2.02, 12, 0.5, 16)
             summary = event['summary']
             fill_text(item, summary if len(summary) <= 225 else summary[:222].rsplit(' ', 1)[0] + '…', 0.65, 2.65, 12, 1.2, 19)
-            other = [f'У ППР: {event["summary"]}' if topic == 'company' else 'У ППР: нет связанных подтвержденных данных.',
-                     f'У конкурентов: {event["comparison"]["confirmed"]}' if event.get('comparison') else 'У конкурентов: нет сопоставимых данных.',
-                     'Влияние: ' + event['analysis'].get('conclusion', 'нет подтвержденных данных.')]
+            other = ['Влияние на ППР: '+event['analysis'].get('impact_ppr','нет данных.'), 'Риски: '+event['analysis'].get('risks','нет данных.'), 'Рекомендации: '+event['analysis'].get('recommendations','нет данных.')]
             fill_text(item, '\n'.join(other), 0.65, 3.9, 12, 1.45, 15)
             for index, evidence in enumerate(event['evidence'][:3]):
                 fill_text(item, f'Источник {index + 1} · {evidence["date"]}', 0.65, 5.6 + index * 0.35, 12, 0.34, 13,
@@ -153,7 +172,8 @@ def render_pptx(snapshot, version, checksum):
             fill_text(item, f'ID: {event["id"]}', 0.65, 7, 12, 0.3, 9)
     close = slide('Выводы и сроки')
     dates = [event['calendar']['date'] + ' · ' + event['calendar']['summary'] for event in snapshot['events'] if event.get('calendar')]
-    fill_text(close, 'Риски, возможности и рекомендации требуют сверки с реальными данными.\n\nКалендарь:\n' + ('\n'.join(dates) or 'Подтвержденных сроков в выпуске нет.'), 0.65, 2.1, 12, 3.5, 20)
+    overview=snapshot.get('overall_analysis',overall_analysis(snapshot['events']))
+    fill_text(close, 'Тенденции: '+overview['trends']+'\n\nВзаимосвязи: '+overview['relationships']+'\n\nСтратегические выводы: '+overview['strategic_conclusions']+'\n\nРекомендации: '+overview['recommendations']+'\n\nКалендарь: '+('\n'.join(dates) or 'Подтвержденных сроков нет.'), 0.65, 2.0, 12, 4.7, 15)
     source_list = [item for event in snapshot['events'] for item in event['evidence']]
     for offset in range(0, max(len(source_list), 1), 9):
         refs = slide('Источники')

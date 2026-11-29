@@ -314,3 +314,12 @@ v3: три реальные Flash-запроса, опубликовано 1/4/3
 - `docker compose -f compose.yaml -f compose.codespaces.yaml config --quiet` с тестовым `PPR_CODESPACES_ORIGIN` — успешно.
 - Реальные DeepSeek API не вызывались; платных расходов нет; автообновление не включалось.
 - Docker Desktop был выключен, поэтому локальные контейнеры не пересобирались. Codespace не развёртывался по последнему прямому указанию владельца не запускать его; старые задачи не отменялись и не изменялись.
+
+# 29.11.2026 — содержательная аналитика DeepSeek (mock)
+
+- `.venv\\Scripts\\python.exe -m pytest tests/test_manual_collection_regression.py tests/test_foundation.py tests/test_live_pilot.py -q --tb=short` → **46 passed**, одно стороннее предупреждение Starlette.
+- `node frontend/node_modules/typescript/bin/tsc --project frontend/tsconfig.json --noEmit --incremental false` → успешно.
+- `cd frontend; node node_modules/eslint/bin/eslint.js components/Screens.tsx services/api.ts` → успешно. Первая попытка из корня не нашла frontend-конфигурацию ESLint; повторена из правильного каталога.
+- Проверены новая строгая схема, наличие дословной фактической основы в полном тексте статьи, отклонение выдуманного факта, разделение предположений, совместимость старого ready-кеша и формирование HTML/PPTX без повторного запроса ИИ.
+- Первая попытка pytest содержала отсутствующий путь `tests/test_exports.py`, вторая — отсутствующий `tests/test_demo.py`; тесты не запускались в этих двух командах. После выбора существующих файлов итоговый прогон успешен.
+- Реальная сеть, ключ и DeepSeek API не использовались; расход $0. Docker/Codespaces не пересобирались.

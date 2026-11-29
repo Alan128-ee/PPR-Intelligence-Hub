@@ -45,7 +45,7 @@ def digest_data(record, preview=False):
               'topics': record.snapshot['topics'], 'coverage': record.snapshot['coverage'], 'formats': list(record.assets),
               'status': 'ready' if record.assets else 'snapshot', 'snapshot_hash': record.snapshot_hash}
     if preview:
-        result.update(events=record.snapshot['events'], important=record.snapshot['important'], template=record.snapshot['template'])
+        result.update(events=record.snapshot['events'], important=record.snapshot['important'], template=record.snapshot['template'], overall_analysis=record.snapshot.get('overall_analysis'))
     return result
 
 

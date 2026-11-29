@@ -403,9 +403,8 @@ def execute(identifier,client=None,source_http=None):
                 'title':title,
                 'summary':validated.summary,'publication_date':day.isoformat(),'version':1,'score':validated.score(),
                 'status':'published' if validated.score()>=40 else 'filtered','products':[],'important':False,'calendar':None,'comparison':None,
-                'source_content_hash':fingerprint,'event_key':event_key,'evidence':[{'id':'source','url':url,'name':parsed.hostname,'date':day.isoformat(),'claim':validated.summary}],
-                'analysis':{'conclusion':'Подтверждённый фрагмент: '+validated.summary,'scores':list(validated.scores),
-                'limitations':'Один источник. Независимого подтверждения нет. Дополнительные выводы и сроки не подтверждены.'}}
+                'source_content_hash':fingerprint,'event_key':event_key,'evidence':[{'id':'source','url':url,'name':parsed.hostname,'date':day.isoformat(),'claim':validated.details['factual_basis'][0]}],
+                'analysis':{**validated.details,'conclusion':validated.summary,'scores':list(validated.scores)}}
             persisted=False
             with db.Sessions.begin() as d:
                 if d.bind.dialect.name=='postgresql':d.execute(text('SELECT pg_advisory_xact_lock(901908)'))
