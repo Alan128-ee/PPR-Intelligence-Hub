@@ -1,4 +1,5 @@
 """Одноразовая безопасная очистка новостей после резервного копирования."""
+import json
 from sqlalchemy import delete, func, select
 
 from backend.backups import build_backup
@@ -41,3 +42,12 @@ def clear_news(database):
     database.merge(Setting(key='live_pilot_news',value={'mode':'LIVE','items':[],
         'coverage':'Новости очищены для повторного сбора с новой версией аналитики.'}))
     return {'backup_id':backup_id,'deleted':before,'preserved':preserved}
+
+
+def main():
+    from backend import db
+    with db.Sessions.begin() as database:result=clear_news(database)
+    print(json.dumps(result,ensure_ascii=False,sort_keys=True))
+
+
+if __name__=='__main__':main()
