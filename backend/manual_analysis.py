@@ -79,4 +79,6 @@ def analyze(client,day,content):
         'Не придумывай факты, цифры, даты, продукты и действия компаний. Неподтверждённое явно называй предположением или сценарием. Если данных нет, так и напиши.',
         'evidence_ids содержит только source; scores — пять целых 0..10: бизнес, клиенты, надёжность, срочность, конкуренты.'],
         'response_schema':{'topic':'company|fuel|competitors|law','summary':'string','factual_basis':['exact source quote'],'causes':'string','impact_ppr':'string','impact_clients':'string','risks':'string','opportunities':'string','consequences':'string','recommendations':'string','assumptions':'string','limitations':'string','evidence_ids':['source'],'scores':[5,5,5,5,5]}},ensure_ascii=False)
-    return parse_analysis(client.request('/chat/completions',chat_payload('deepseek-flash',task,1800)),content)
+    # LIVE-gate допускает до 1500 токенов; этого достаточно для всех полей
+    # структурированного анализа и не меняет бюджетные/поисковые ограничения.
+    return parse_analysis(client.request('/chat/completions',chat_payload('deepseek-flash',task,1500)),content)

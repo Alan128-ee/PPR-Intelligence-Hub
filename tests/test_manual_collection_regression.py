@@ -110,6 +110,21 @@ def test_rich_analysis_is_grounded_and_keeps_inferences_separate():
         parse_analysis(rich_response('Факт, которого в публикации нет.'),CONTENT)
 
 
+def test_rich_analysis_request_obeys_live_gate(client):
+    from backend.live_pilot import reservation
+    class Capture:
+        payload=None
+        def request(self,path,payload):
+            self.path,self.payload=path,payload
+            reservation(path,payload)
+            return rich_response()
+    client=Capture()
+    topic,value=analyze(client,date(2026,11,18),CONTENT)
+    assert topic=='law' and value.details['recommendations']
+    assert client.payload['max_tokens']==1500
+    assert client.payload['thinking']=={'type':'disabled'} and client.payload['stream'] is False
+
+
 @pytest.mark.parametrize('bad',['quote','evidence','score','unknown_field'])
 def test_schema_normalization_does_not_accept_unverified_output(bad):
     answer=response();raw=json.loads(answer['choices'][0]['message']['content'])
