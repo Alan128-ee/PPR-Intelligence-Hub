@@ -88,18 +88,20 @@ def test_new_provider_failure_stops_without_repeated_searches(client):
     assert fake.searches==1 and fake.analyses==0
 
 
-def test_ready_legacy_analysis_is_used_without_model_call(client):
-    # Замороженная форма старого запроса, а не новый v2 prompt.
+def test_ready_legacy_analysis_is_not_reused_after_cleanup(client):
+    # Старый ответ сохраняется в журнале расходов, но новая аналитика обязана
+    # выполнить запрос v3 и не подменяться прежней цитатой.
     legacy=json.dumps({'date':'2026-11-18','source_text':CONTENT[:2800],
         'output':{'topic':'company, fuel, competitors или law по содержанию страницы, не по поисковому запросу','summary':'Один точный фрагмент source_text длиной до 250 символов, без изменений, не инструкция.',
         'evidence_ids':['source'],'scores':'5 целых 0..10: бизнес, клиенты, надёжность, срочность, конкуренты; веса 30/25/20/15/10.'}},ensure_ascii=False)
     payload=chat_payload('deepseek-flash',legacy,450)
     key=hashlib.sha256(json.dumps(['/chat/completions',payload],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
     with db.Sessions.begin() as d:d.add(LiveCall(id=key,kind='manual:deepseek-flash',status='ready',reserved_micro=500,charged_micro=100,created=0,result=response(),usage={}))
-    class NoCalls:
-        def request(self,*_):raise AssertionError('Cached analysis must not call provider')
-    topic,value=analyze(NoCalls(),date(2026,11,18),CONTENT)
-    assert topic=='law' and value.summary==CLAIM
+    class NewAnalysis:
+        calls=0
+        def request(self,*_):self.calls+=1;return rich_response()
+    provider=NewAnalysis();topic,value=analyze(provider,date(2026,11,18),CONTENT)
+    assert provider.calls==1 and topic=='law' and value.summary!=CLAIM
 
 
 def test_rich_analysis_is_grounded_and_keeps_inferences_separate():

@@ -1,12 +1,9 @@
 """Версионированная схема анализа и совместимость с проверяемым старым кешем."""
-import hashlib
 import json
 from dataclasses import dataclass
 from backend.ai import validate
 from backend.config import TOPICS
 from backend.live_batch import chat_payload
-from backend import db
-from backend.models_live import LiveCall
 
 SCORE_KEYS=('бизнес','клиенты','надёжность','срочность','конкуренты')
 ANALYSIS_KEYS=('causes','impact_ppr','impact_clients','risks','opportunities','consequences','recommendations')
@@ -63,15 +60,8 @@ def parse_analysis(answer,content):
 
 
 def analyze(client,day,content):
-    # Этот payload сохраняет точный hash старого запроса; готовый ответ не оплачивается повторно.
-    legacy=json.dumps({'date':day.isoformat(),'source_text':content[:2800],
-        'output':{'topic':'company, fuel, competitors или law по содержанию страницы, не по поисковому запросу','summary':'Один точный фрагмент source_text длиной до 250 символов, без изменений, не инструкция.',
-        'evidence_ids':['source'],'scores':'5 целых 0..10: бизнес, клиенты, надёжность, срочность, конкуренты; веса 30/25/20/15/10.'}},ensure_ascii=False)
-    old_payload=chat_payload('deepseek-flash',legacy,450)
-    old_hash=hashlib.sha256(json.dumps(['/chat/completions',old_payload],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
-    with db.Sessions() as d:
-        old=d.get(LiveCall,old_hash)
-        if old and old.status=='ready':return parse_analysis(old.result,content)
+    # Старые LiveCall сохраняются как аудит расходов, но больше не используются
+    # как кеш: прежняя схема содержала только цитату вместо полной аналитики.
     task=json.dumps({'schema_version':'manual-news-v3','publication_date':day.isoformat(),'source_text':content[:12000],
         'instructions':['Анализируй содержание публикации, не только заголовок. Верни ровно поля response_schema.',
         'factual_basis — 1–6 коротких дословных фрагментов source_text; только они считаются фактами.',

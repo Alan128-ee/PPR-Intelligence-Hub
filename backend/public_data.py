@@ -10,7 +10,8 @@ from uuid import uuid5,NAMESPACE_URL
 
 def dataset(database):
     record=database.get(Setting,'live_pilot_news')
-    if not record or not record.value.get('items'):return 'DEMO'
+    if not record:return 'DEMO'
+    if not record.value.get('items') and record.value.get('mode')!='LIVE':return 'DEMO'
     archive=database.get(Setting,'live_pilot_exports')
     signature=hashlib.sha256(json.dumps([record.value,archive.value if archive else {}],sort_keys=True,ensure_ascii=False).encode()).hexdigest()
     current=database.get(Setting,'public_live_projection')

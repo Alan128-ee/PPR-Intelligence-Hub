@@ -330,3 +330,10 @@ v3: три реальные Flash-запроса, опубликовано 1/4/3
 - После изменения: `.venv\\Scripts\\python.exe -m pytest tests/test_manual_collection_regression.py tests/test_live_pilot.py tests/test_deepseek_only_discovery.py -q --tb=short` → **46 passed**, одно стороннее предупреждение Starlette.
 - Добавлен регрессионный тест, который прогоняет фактический payload подробной аналитики через LIVE-gate и проверяет `max_tokens=1500`, disabled thinking и выключенный stream.
 - Первый прогон тестов дал 1 failure из-за отсутствия инициализации таблицы в новом тесте; fixture исправлен, повторный полный целевой прогон успешен.
+
+# 29.11.2026 — очистка старых новостей (локальная транзакционная проверка)
+
+- `.venv\\Scripts\\python.exe -m pytest tests/test_news_cleanup.py tests/test_manual_collection_regression.py tests/test_public_live.py tests/test_live_pilot.py -q --tb=short` → **45 passed**, одно стороннее предупреждение Starlette.
+- Проверены создание открываемого backup-файла, удаление Event/EventVersion/Digest/Article/Coverage, пустые `/api/news` и `/api/digests`, отсутствие DEMO-подстановки после очистки.
+- Подтверждено сохранение Source, provider secret, LiveCall и накопленного LiveBudget. Платные API и сбор не вызывались.
+- Первый тестовый прогон ожидаемо выявил устаревший тест повторного использования v2-кеша; тест и поведение обновлены: запись LiveCall сохраняется для аудита, но новый анализ выполняется по v3.
