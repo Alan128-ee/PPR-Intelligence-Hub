@@ -44,7 +44,7 @@ def prepare(test_origin=None, port=3000):
     (FOLDER / 'team-access.json').unlink(missing_ok=True)
     (FOLDER / 'team-password.txt').unlink(missing_ok=True)
     write_private(FOLDER / 'runtime.env', f'PPR_CODESPACES_ORIGIN={origin}\nPPR_CODESPACES_PORT={port}\n')
-    print('Локальные секреты подготовлены, DEMO. Логин команды: team.')
+    print('Локальные секреты подготовлены. Общий пароль сайта отключён владельцем.')
 
 
 if __name__ == '__main__':
