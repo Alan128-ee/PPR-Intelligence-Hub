@@ -1,5 +1,4 @@
 import importlib.util
-import json
 import os
 import runpy
 from pathlib import Path
@@ -39,32 +38,20 @@ def test_codespaces_secrets_and_resume(tmp_path, monkeypatch):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, 'FOLDER', tmp_path)
-    monkeypatch.delenv('PPR_TEAM_PASSWORD', raising=False)
     monkeypatch.setenv('CODESPACES', 'true')
     monkeypatch.setenv('CODESPACE_NAME', 'ppr-test-fixture')
     monkeypatch.setenv('GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN', 'app.github.dev')
+    (tmp_path / 'team-password.txt').write_text('legacy-password')
+    (tmp_path / 'team-access.json').write_text('{}')
     module.prepare()
-    password = (tmp_path / 'team-password.txt').read_text()
-    access = (tmp_path / 'team-access.json').read_text()
     database = (tmp_path / 'database-password').read_text()
-    assert len(password) >= 20 and password not in access
-    assert json.loads(access)['username'] == 'team'
+    assert not (tmp_path / 'team-password.txt').exists()
+    assert not (tmp_path / 'team-access.json').exists()
     if os.name == 'posix':
         assert tmp_path.stat().st_mode & 0o777 == 0o700
-        assert (tmp_path / 'team-access.json').stat().st_mode & 0o777 == 0o444
-        assert (tmp_path / 'team-password.txt').stat().st_mode & 0o777 == 0o600
     assert database not in (tmp_path / 'runtime.env').read_text()
     module.prepare()
-    assert (tmp_path / 'team-access.json').read_text() == access
     assert (tmp_path / 'database-password').read_text() == database
-    monkeypatch.setenv('PPR_TEAM_PASSWORD', 'fixture-secret-from-codespaces')
-    module.prepare()
-    assert not (tmp_path / 'team-password.txt').exists()
-    assert 'fixture-secret-from-codespaces' not in (tmp_path / 'team-access.json').read_text()
-    monkeypatch.setenv('PPR_TEAM_PASSWORD', 'short')
-    with pytest.raises(ValueError):
-        module.prepare()
-    monkeypatch.delenv('PPR_TEAM_PASSWORD')
     monkeypatch.setenv('CODESPACE_NAME', 'bad/name')
     with pytest.raises(ValueError):
         module.prepare()

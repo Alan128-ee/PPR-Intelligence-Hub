@@ -34,6 +34,5 @@ except PermissionError:
 else:
     raise SystemExit('Платный транспорт должен оставаться заблокированным.')
 PY
-echo 'Откройте порт 3000 во вкладке Ports. Логин: team.'
-echo 'Пароль: python .devcontainer/prepare.py --show-password (или секрет PPR_TEAM_PASSWORD).'
-echo 'Порт остаётся private. Инструкция команды: docs/CODESPACES.md.'
+echo 'Откройте порт 3000 во вкладке Ports. Общий пароль сайта отключён владельцем.'
+echo 'Порт остаётся private до явной публикации. Инструкция команды: docs/CODESPACES.md.'

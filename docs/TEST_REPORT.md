@@ -337,3 +337,10 @@ v3: три реальные Flash-запроса, опубликовано 1/4/3
 - Проверены создание открываемого backup-файла, удаление Event/EventVersion/Digest/Article/Coverage, пустые `/api/news` и `/api/digests`, отсутствие DEMO-подстановки после очистки.
 - Подтверждено сохранение Source, provider secret, LiveCall и накопленного LiveBudget. Платные API и сбор не вызывались.
 - Первый тестовый прогон ожидаемо выявил устаревший тест повторного использования v2-кеша; тест и поведение обновлены: запись LiveCall сохраняется для аудита, но новый анализ выполняется по v3.
+# 01.12.2026 — Codespaces без общего пароля
+
+- Gateway-тест: публичные UI/API проходят без Basic Auth; закрытые пути, внешний redirect, Origin/CSRF, фильтрация заголовков, административная cookie и лимит изменений сохранены — 1 passed.
+- `test_codespaces_secrets_and_resume` и параллельный LIVE enqueue — 2 passed.
+- Объединённый `compose.yaml + compose.codespaces.yaml config --quiet` — успешно.
+- Платные API не вызывались; база, Redis, новости и Docker volumes не изменялись.
+

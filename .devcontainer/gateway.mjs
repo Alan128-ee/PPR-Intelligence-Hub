@@ -1,10 +1,5 @@
-import { createHash, scrypt, timingSafeEqual } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
 import { createServer, request as httpRequest } from 'node:http';
 import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
-
-const derive = promisify(scrypt);
 const maxBody = 32_000_000;
 const safeHeaders = ['accept', 'accept-language', 'content-type', 'origin', 'x-csrf-token', 'idempotency-key',
   'rsc', 'next-router-state-tree', 'next-router-prefetch', 'next-url'];
@@ -25,15 +20,11 @@ export function publicAppPath(raw) {
 }
 
 
-export function createAccessGateway({ origin, credentials, upstream = 'http://frontend:3000' }) {
+export function createAccessGateway({ origin, upstream = 'http://frontend:3000' }) {
   if (!/^https:\/\/[a-z0-9]+(?:-[a-z0-9]+)*-3000\.app\.github\.dev$/.test(origin)) throw new Error('Неверный HTTPS-адрес Codespaces.');
-  if (credentials.username !== 'team' || !/^[0-9a-f]{32}$/.test(credentials.salt) || !/^[0-9a-f]{128}$/.test(credentials.hash)) {
-    throw new Error('Не подготовлен пароль доступа.');
-  }
   if (upstream !== 'http://frontend:3000' && !/^http:\/\/127\.0\.0\.1:[1-9][0-9]{0,4}$/.test(upstream)) throw new Error('Неверный внутренний сервер.');
   const host = new URL(origin).host;
-  const known = new Map();
-  let attempts = 0, changes = 0, windowEnd = Date.now() + 60_000, pending = 0;
+  let changes = 0, windowEnd = Date.now() + 60_000;
   const server = createServer({ maxHeaderSize: 16384, requestTimeout: 45000, headersTimeout: 10000 }, async (req, res) => {
     const finish = (status, message, extra = {}) => {
       res.writeHead(status, { 'Content-Type': status >= 400 ? 'application/json; charset=utf-8' : 'text/plain; charset=utf-8', 'Cache-Control': 'no-store',
@@ -50,27 +41,7 @@ export function createAccessGateway({ origin, credentials, upstream = 'http://fr
     if (!req.url?.startsWith('/') || req.url.startsWith('//') || /[\\\x00-\x20]/.test(req.url)) {
       finish(400, 'Некорректный адрес.'); return;
     }
-    if (Date.now() >= windowEnd) { windowEnd = Date.now() + 60_000; attempts = 0; changes = 0; }
-    const authorization = req.headers.authorization ?? '';
-    const digest = createHash('sha256').update(authorization).digest('hex');
-    if ((known.get(digest) ?? 0) <= Date.now()) {
-      if (++attempts > 30 || pending >= 2) { finish(429, 'Слишком много попыток входа.', { 'Retry-After': '60' }); return; }
-      let valid = false;
-      if (/^Basic [A-Za-z0-9+/=]{1,512}$/.test(authorization)) {
-        const text = Buffer.from(authorization.slice(6), 'base64').toString('utf8');
-        const index = text.indexOf(':');
-        if (text.slice(0, index) === credentials.username && text.length - index - 1 <= 128) {
-          pending++;
-          try {
-            const hash = await derive(text.slice(index + 1), Buffer.from(credentials.salt, 'hex'), 64);
-            valid = timingSafeEqual(hash, Buffer.from(credentials.hash, 'hex'));
-          } finally { pending--; }
-        }
-      }
-      if (!valid) { finish(401, 'Введите логин и пароль команды.', { 'WWW-Authenticate': 'Basic realm="PPR DEMO", charset="UTF-8"' }); return; }
-      if (known.size >= 16) known.clear();
-      known.set(digest, Date.now() + 30 * 60_000);
-    }
+    if (Date.now() >= windowEnd) { windowEnd = Date.now() + 60_000; changes = 0; }
     if (!publicAppPath(req.url)) { finish(404, 'Страница не найдена.'); return; }
     if (!['GET', 'HEAD', 'POST', 'PATCH', 'DELETE'].includes(req.method)) { finish(405, 'Метод недоступен.'); return; }
     if (!['GET', 'HEAD'].includes(req.method)) {
@@ -131,8 +102,7 @@ export function createAccessGateway({ origin, credentials, upstream = 'http://fr
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const credentials = JSON.parse(await readFile('/run/secrets/team_access', 'utf8'));
-  const server = createAccessGateway({ origin: process.env.PPR_PUBLIC_ORIGIN, credentials });
+  const server = createAccessGateway({ origin: process.env.PPR_PUBLIC_ORIGIN });
   server.listen(3000, '0.0.0.0');
   const stop = () => { server.close(); server.closeAllConnections(); };
   process.once('SIGTERM', stop);

@@ -65,7 +65,6 @@ services:
     entrypoint: [node, /gateway/gateway.mjs]
     environment:
       PPR_PUBLIC_ORIGIN: ${PPR_CODESPACES_ORIGIN:?Запустите .devcontainer/start.sh}
-    secrets: [team_access]
     volumes: [./.devcontainer/gateway.mjs:/gateway/gateway.mjs:ro]
     ports: ['127.0.0.1:${PPR_CODESPACES_PORT:-3000}:3000']
     networks: [demo, entry]
@@ -86,5 +85,3 @@ services:
 secrets:
   database_password:
     file: ./.local/codespaces/database-password
-  team_access:
-    file: ./.local/codespaces/team-access.json

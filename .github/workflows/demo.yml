@@ -50,7 +50,7 @@ jobs:
           CODESPACE_NAME: ppr-test-ci
           GITHUB_CODESPACES_PORT_FORWARDING_DOMAIN: app.github.dev
       - run: |
-          python scripts/smoke.py --origin https://ppr-test-ci-3000.app.github.dev --team-password-file .local/codespaces/team-password.txt --require-semantic
+          python scripts/smoke.py --origin https://ppr-test-ci-3000.app.github.dev --require-semantic
           python scripts/check_compose.py --env-file .local/codespaces/runtime.env -p ppr-codespaces -f compose.yaml -f compose.codespaces.yaml
           bash .devcontainer/compose.sh exec -T backend python - <<'PY'
           from backend import db
@@ -58,7 +58,7 @@ jobs:
           with db.Sessions.begin() as session:
               create_admin(session, 'fixture-admin', 'fixture-only-browser-test')
           PY
-      - name: HTTPS и пароль команды — E2E репетиция Codespaces
+      - name: HTTPS без общего пароля — E2E репетиция Codespaces
         run: |
           python scripts/test-codespaces-tls.py --origin https://ppr-test-ci-3000.app.github.dev &
           proxy_pid=$!
@@ -67,7 +67,6 @@ jobs:
             if curl --silent --insecure --output /dev/null https://127.0.0.1:30443; then break; fi
             sleep 1
           done
-          export PPR_TEST_TEAM_PASSWORD="$(cat .local/codespaces/team-password.txt)"
           npx --prefix frontend playwright test --config frontend/playwright.config.ts
         env:
           PPR_TEST_URL: https://127.0.0.1:30443
@@ -76,7 +75,7 @@ jobs:
       - run: |
           bash .devcontainer/compose.sh restart backend worker
           bash .devcontainer/compose.sh up -d --no-build --wait --wait-timeout 240
-          python scripts/smoke.py --origin https://ppr-test-ci-3000.app.github.dev --team-password-file .local/codespaces/team-password.txt --require-semantic
+          python scripts/smoke.py --origin https://ppr-test-ci-3000.app.github.dev --require-semantic
       - if: always()
         run: |
           docker compose down

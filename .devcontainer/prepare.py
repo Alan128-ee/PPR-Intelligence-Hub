@@ -1,7 +1,5 @@
 """Локальные секреты Codespaces. Не читает ключи провайдеров и рабочие .env."""
 import argparse
-import hashlib
-import json
 import os
 import re
 import secrets
@@ -41,19 +39,10 @@ def prepare(test_origin=None, port=3000):
     if not database.exists():
         # Каталог 0700 защищает файл на хосте; 0444 нужен разным UID внутри secret mounts.
         write_private(database, secrets.token_urlsafe(36), 0o444)
-    access = FOLDER / 'team-access.json'
-    password = os.environ.get('PPR_TEAM_PASSWORD')
-    if password is not None and (not 20 <= len(password) <= 128 or any(ord(char) < 33 or ord(char) > 126 for char in password) or ':' in password):
-        raise ValueError('Пароль команды: 20–128 печатных ASCII-символов без пробелов и двоеточия.')
-    if not access.exists() or password is not None:
-        if password is None:
-            password = secrets.token_urlsafe(24)
-            write_private(FOLDER / 'team-password.txt', password)
-        else:
-            (FOLDER / 'team-password.txt').unlink(missing_ok=True)
-        salt = secrets.token_hex(16)
-        hashed = hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=16384, r=8, p=1).hex()
-        write_private(access, json.dumps({'username': 'team', 'salt': salt, 'hash': hashed}) + '\n', 0o444)
+    # Общий пароль сайта отключён владельцем. Старые локальные файлы удаляются;
+    # административная учётная запись и ключи провайдеров здесь не затрагиваются.
+    (FOLDER / 'team-access.json').unlink(missing_ok=True)
+    (FOLDER / 'team-password.txt').unlink(missing_ok=True)
     write_private(FOLDER / 'runtime.env', f'PPR_CODESPACES_ORIGIN={origin}\nPPR_CODESPACES_PORT={port}\n')
     print('Локальные секреты подготовлены, DEMO. Логин команды: team.')
 
@@ -62,13 +51,5 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--test-origin')
     parser.add_argument('--port', type=int, default=3000)
-    parser.add_argument('--show-password', action='store_true')
     args = parser.parse_args()
-    if args.show_password:
-        path = FOLDER / 'team-password.txt'
-        if path.is_file():
-            print(path.read_text())
-        else:
-            print('Пароль задан секретом PPR_TEAM_PASSWORD в настройках GitHub Codespaces.')
-    else:
-        prepare(args.test_origin, args.port)
+    prepare(args.test_origin, args.port)
