@@ -75,7 +75,7 @@ bash .devcontainer/compose.sh restart backend worker
 origin="https://${CODESPACE_NAME}-3000.app.github.dev"
 python scripts/smoke.py --origin "$origin" --require-semantic
 python scripts/check_compose.py --env-file .local/codespaces/runtime.env -p ppr-codespaces -f compose.yaml -f compose.codespaces.yaml
-node --test .devcontainer/gateway.test.mjs scripts/tunnel-gateway.test.mjs
+node --test .devcontainer/gateway.test.mjs
 ```
 
 Фактические проверки и ограничения облачной проверки — [TEST_REPORT.md](TEST_REPORT.md). Windows-запуск сохраняется: `start.bat`, `stop.bat`, `backup.bat`, `restore.bat`; Codespaces override эти команды не используют.
